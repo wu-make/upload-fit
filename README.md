@@ -1,0 +1,72 @@
+# 📁 传得上 · UploadFit
+
+报名系统只收一份 2 MB 以内的 PDF，手机里却是几张照片。把照片放进「传得上」，排好页序，填上限额，就能下载合并后的文件。结果旁边会列出实际字节数，点 **预览** 可以放大检查小字和印章。
+
+UploadFit is a local-first, mobile-friendly **photo to PDF** tool for file submissions. Merge JPG, PNG, WebP and PDF files, compress to a target file size, batch rename attachments, and share a reusable document checklist.
+
+![传得上桌面界面：左侧排列文件，右侧设定命名和模板，底部可预览、下载或打包](docs/desktop.png)
+
+## 三种输出方式
+
+| 我想做什么 | 选择 | 得到什么 |
+| --- | --- | --- |
+| 把几张照片和已有 PDF 装进同一份申请材料 | 合成一份 PDF | 每张照片占一页，已有 PDF 按原页序插入。用「上移」「下移」调整文件顺序。 |
+| 把一批照片分别压到 200 KB 以内 | 每张输出 JPG，上限填 `0.20` MB | 每张照片单独编码为 JPG。先调整质量，必要时缩小尺寸，透明区域铺白底。 |
+| 按统一规则批量重命名文件 | 仅批量命名，保留原格式 | 保留文件字节和原扩展名，检查每份是否超限。适用于已符合要求的照片和 PDF。 |
+
+每个材料项有独立的名称、格式和大小上限，同一张清单可以同时准备申请表、证明照片和附件。前缀填「李明」、材料项取名「证明」时，两张 JPG 会命名为 `李明_证明.jpg` 和 `李明_证明_02.jpg`。文件名中的路径符号会替换为下划线。成品可逐份预览、下载，也可一次下载 ZIP。大小限制作用于 ZIP 里的每份成品。
+
+## 🔗 把提交要求发给别人
+
+1. 给清单命名，添加材料项，为每项选好输出格式和文件大小上限。
+2. 点 **生成分享链接**，把链接放进报名通知或工作群。对方打开后看到同一份空清单，可以直接选择自己的文件。浏览器限制自动复制时，可手动复制链接。
+3. 常用清单点 **保存到本机**，下次从下拉框载入。同名保存会更新模板，此浏览器最多保留最近保存的 40 份。
+
+分享链接在网址的 `#t=` 后面携带规则。能看到链接的人也能读到清单及材料项名称。文件内容、原文件名、本次填写的姓名前缀均留在设备上。无需账号、上传服务或 API Key。刷新会清空已选文件和下载结果。
+
+<details><summary>📱 查看手机界面</summary>
+
+<img src="docs/mobile.png" width="340" alt="手机上纵向排列的材料清单、整理按钮和下载结果">
+
+</details>
+
+## 大小、清晰度与 PDF
+
+- 上限支持 **0.01–100 MB**，1 MB 按 1,000,000 字节计算。每份成品生成后按实际字节复核，须严格小于上限才会出现在下载列表中。修改规则或文件后需重新整理。
+- 单份 PDF 已符合大小要求时直接保留原文件。合并普通 PDF 时优先复制原页；超限时可勾选转为图片页后重试。转图片会失去可复制文本、可交互表单、链接与数字签名，已签署文件宜用「仅批量命名」。
+- 图片支持 JPG、PNG、WebP。iPhone 的 HEIC 照片请先导出为 JPEG。照片合成 PDF 时按像素比例排版，最长边最多 4096 像素。要求很小时可能看不清小字，可预览后提高限额。无法满足目标会显示出错的材料项。
+- 一份清单支持 1–12 个材料项。每项最多 40 个输入文件，合成的 PDF 最多 40 页。单文件最多 40 MB，单张照片最多 2400 万像素，每次整理的输入文件合计最多 120 MB。加密 PDF 请先准备可读取的副本。
+- 大小检查覆盖所填规则。用人单位或报名系统对证件内容、清晰度和专用审核工具的要求，以对应通知为准。
+
+## 在本地运行
+
+使用 Node.js 24，在项目根目录执行：
+
+```sh
+npm ci
+npm run dev
+```
+
+打开终端显示的地址。要用电脑给同一 Wi-Fi 下的手机预览，可运行 `npm run dev -- --host 0.0.0.0`，在手机上打开终端显示的局域网地址。
+
+## 部署到 GitHub Pages
+
+将此目录作为仓库根目录，默认分支使用 `main`。在仓库 **Settings → Pages → Build and deployment → Source** 中选择 **GitHub Actions**。推送到 `main` 或手动运行 **Deploy UploadFit to Pages** 工作流后，部署记录会给出站点地址。
+
+`npm run build` 生成完整静态站点 `dist/`。页面、PDF 渲染 worker、字符映射与解码资源均随站点发布，支持 `/<仓库名>/` 项目子路径。也可将整个 `dist/` 交给其他静态服务器。[Pages 工作流](.github/workflows/pages.yml)
+
+## 测试与来源
+
+```sh
+npm test
+npm run build
+npm run test:browser
+```
+
+浏览器测试从生产构建的项目子路径导入样本，读取实际下载的 PDF、JPG 和 ZIP，检查文件名、页数、大小、模板链接和错误恢复。测试配置见 [playwright.config.js](playwright.config.js)。本机测试使用 Chrome、Windows 上的 Edge 以及 Playwright WebKit，可通过 `npx playwright install chrome webkit` 准备浏览器，Windows 还需安装 Edge。
+
+图片导出复用 **FigClear** 的目标大小编码算法，代码位于 [src/figclear](src/figclear/)。PDF 写入使用 [pdf-lib](https://github.com/Hopding/pdf-lib)，PDF 渲染使用 [PDF.js](https://github.com/mozilla/pdf.js)，ZIP 使用 [fflate](https://github.com/101arrowz/fflate)。
+
+如需独立验算，运行完整浏览器测试后，用装有 Pillow 的 Python 和 Poppler 命令行工具执行 `python tests/check_exports.py`。它会渲染三组浏览器导出的 PDF，核对调序后的页面颜色、合并后的文本和扫描件的实际字节数。移动端覆盖 Edge 和 WebKit 的触屏视口模拟。
+
+如果你把它用进了报名通知或团队收材料的流程，欢迎点个 ⭐，也欢迎在 Issue 里留下你遇到的文件限制。

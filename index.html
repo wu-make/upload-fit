@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f7f7f1" />
+    <meta
+      name="description"
+      content="传得上 UploadFit 在本机将照片合成 PDF、压到指定大小、批量命名，并把材料清单做成可分享的模板。"
+    />
+    <title>传得上 UploadFit · 材料整理台</title>
+    <link rel="icon" href="./mark.svg" />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="./"
+          ><img src="./mark.svg" width="32" height="32" alt="" />传得上
+          <small>UploadFit</small></a
+        ><span>● 本机处理</span>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="lead">
+        <p class="eyebrow">材料整理台</p>
+        <h1>把材料整理好，<em>再提交。</em></h1>
+        <p>照片合并、文件压缩、统一命名。把提交要求存成模板，下次接着用。</p>
+      </div>
+      <form id="work">
+        <fieldset id="controls">
+          <div class="layout">
+            <section>
+              <div class="section-head">
+                <h2>材料清单</h2>
+                <button type="button" id="add">＋ 添加材料项</button>
+              </div>
+              <div id="slots"></div>
+            </section>
+            <aside>
+              <h2>本次整理</h2>
+              <label>清单名称<input id="title" maxlength="48" required /></label
+              ><label
+                >文件名前缀（可选）<input
+                  id="prefix"
+                  maxlength="40"
+                  placeholder="例如：李明"
+              /></label>
+              <p class="hint">
+                前缀仅用于本次下载。每份文件按材料项名称命名，同名自动编号。
+              </p>
+              <label class="check"
+                ><input type="checkbox" id="flatten" />允许将超限 PDF
+                转为图片页</label
+              >
+              <p class="hint">
+                图片页会失去可复制文字、表单、链接与数字签名。请预览文字清晰度。
+              </p>
+              <button class="primary" type="submit">整理并检查文件 →</button>
+              <hr />
+              <h3>材料模板</h3>
+              <div class="pair">
+                <button type="button" id="save">保存到本机</button
+                ><button type="button" id="share">生成分享链接</button>
+              </div>
+              <label id="saved-wrap" hidden
+                >已保存模板<select id="saved"></select></label
+              ><label id="link-wrap" hidden
+                >复制模板链接<input id="sharelink" readonly
+              /></label>
+              <p class="hint">
+                模板记录清单名称、材料项、格式与上限。文件和本次填写的前缀留在设备上。
+              </p>
+            </aside>
+          </div>
+        </fieldset>
+      </form>
+      <p role="status" id="status"></p>
+      <section id="results" hidden>
+        <div class="section-head">
+          <h2>已整理文件</h2>
+          <button id="zip">下载全部 ZIP</button>
+        </div>
+        <div id="outputs"></div>
+      </section>
+    </main>
+    <template id="slot"
+      ><article>
+        <div class="slot-head">
+          <b class="number"></b
+          ><input
+            class="slot-name"
+            aria-label="材料项名称"
+            maxlength="40"
+            required
+          /><button class="remove" type="button" aria-label="删除材料项">
+            删除项
+          </button>
+        </div>
+        <div class="rules">
+          <label
+            >输出格式<select class="format">
+              <option value="pdf">合成一份 PDF</option>
+              <option value="jpg">每张输出 JPG</option>
+              <option value="original">仅批量命名，保留原格式</option>
+            </select></label
+          ><label
+            >每份上限（MB）<input
+              class="limit"
+              type="number"
+              required
+              min="0.01"
+              max="100"
+              step="0.01"
+              inputmode="decimal"
+          /></label>
+        </div>
+        <label class="drop"
+          ><span aria-hidden="true">↑</span><strong>选择文件或拖到这里</strong
+          ><small></small><input class="picker" type="file" multiple
+        /></label>
+        <ol class="files"></ol></article
+    ></template>
+    <script type="module" src="./src/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,25 @@
+{
+  "name": "upload-fit",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build --base=./",
+    "test": "node --test tests/rules.test.js",
+    "test:browser": "playwright test",
+    "predev": "node scripts/assets.mjs",
+    "prebuild": "node scripts/assets.mjs",
+    "preview:test": "vite preview --base=/upload-fit/ --host 127.0.0.1 --port 4186 --strictPort",
+    "preview": "vite preview --host 127.0.0.1"
+  },
+  "dependencies": {
+    "fflate": "0.8.2",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "5.4.624"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "vite": "7.3.8"
+  }
+}
