@@ -6,19 +6,26 @@
 
 例如，通知里写着“申请表交一份 PDF，报名照交 JPG，照片小于 200 KB”。打开上面的报名模板，把申请表正反面放进第一项，照片放进第二项，点 **整理并检查文件**。两份材料各有一个下载按钮，交到不同的上传框也方便。
 
-**English** · Use UploadFit in your phone or desktop browser to turn photos into a PDF, compress an attachment to a file size limit, or batch rename documents. A shared checklist opens with the same file requirements and empty file pickers. Your files are processed on your device.
+**English** · Use UploadFit on your phone or desktop to remove a photo background and save a transparent PNG, merge photos and PDFs, compress an attachment to a size limit, or batch rename documents. A shared checklist opens with the same requirements and empty file pickers. Your files are processed on your device.
 
 ![传得上桌面界面：左侧排列文件，右侧设定命名和模板，底部可预览、下载或打包](docs/desktop.png)
 
-## 三种输出方式
+## 四种输出方式
 
 | 我想做什么 | 选择 | 得到什么 |
 | --- | --- | --- |
 | 把几张照片和已有 PDF 装进同一份申请材料 | 合成一份 PDF | 每张照片占一页，已有 PDF 按原页序插入。用「上移」「下移」调整文件顺序。 |
 | 把一批照片分别压到 200 KB 以内 | 每张输出 JPG，上限填 `0.20` MB | 每张照片单独编码为 JPG。先调整质量，必要时缩小尺寸，透明区域铺白底。 |
+| 给人像、商品照或纯色底图去背景 | 去背景 · 透明 PNG | 每张生成一份带透明通道的 PNG，可单独预览、下载或一起打包。 |
 | 按统一规则批量重命名文件 | 仅批量命名，保留原格式 | 保留文件字节和原扩展名，检查每份是否超限。适用于已符合要求的照片和 PDF。 |
 
 每个材料项有独立的名称、格式和大小上限，同一张清单可以同时准备申请表、证明照片和附件。前缀填「李明」、材料项取名「证明」时，两张 JPG 会命名为 `李明_证明.jpg` 和 `李明_证明_02.jpg`。文件名中的路径符号会替换为下划线。成品可逐份预览、下载，也可一次下载 ZIP。大小限制作用于 ZIP 里的每份成品。
+
+## 给照片去背景
+
+[打开图片去背景模板](https://wu-make.github.io/upload-fit/#t=%7B%22v%22%3A1%2C%22title%22%3A%22%E5%9B%BE%E7%89%87%E5%8E%BB%E8%83%8C%E6%99%AF%22%2C%22slots%22%3A%5B%7B%22name%22%3A%22%E9%80%8F%E6%98%8E%E5%9B%BE%E7%89%87%22%2C%22format%22%3A%22png%22%2C%22mb%22%3A2%2C%22background%22%3A%22smart%22%7D%5D%7D)，选择自己的 JPG、PNG 或 WebP。白纸上的图或纯色底图可选「纯色背景 / 图表」，通常最快。证件照可选「人像」，商品照可选「物体」。整理完成后，点「预览」检查头发、细杆和主体边缘，再下载透明 PNG。需要放进 PDF 时，可以将导出的 PNG 加入 PDF 材料项，透明处会铺白底。
+
+抠图在本机的后台线程中运行。普通 PDF 整理和纯色去底都无需下载识别模型。首次做人像或物体识别时才取对应权重（约 13 MB / 88 MB，另有运行库），进度显示在页面下方。抠图最长边为 2048 像素，文件仍超限时会继续缩小。复杂背景可能需要换另一种模式。处理或打包期间可取消，原文件可继续使用。[模型来源与授权](https://wu-make.github.io/upload-fit/cutout/third-party.html)
 
 ## 🔗 把提交要求发给别人
 
@@ -35,6 +42,8 @@
 </details>
 
 ## 大小、清晰度与 PDF
+
+逐份下载直接使用已整理的文件。选择「下载全部 ZIP」后，后台线程按 1 MiB 分块读取文件；同一批结果再次下载时会复用已生成的 ZIP。更改文件或上限后会清除旧结果。
 
 - 上限支持 **0.01–100 MB**，1 MB 按 1,000,000 字节计算。每份成品生成后按实际字节复核，须严格小于上限才会出现在下载列表中。修改规则或文件后需重新整理。
 - 单份 PDF 已符合大小要求时直接保留原文件。合并普通 PDF 时优先复制原页；超限时可勾选转为图片页后重试。转图片会失去可复制文本、可交互表单、链接与数字签名，已签署文件宜用「仅批量命名」。

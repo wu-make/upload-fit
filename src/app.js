@@ -5,8 +5,7 @@ import {
   decodeTemplate,
   outputName,
 } from "./rules.js";
-import { accepts, isPdf, convert } from "./process.js";
-import { zipSync } from "fflate";
+import { accepts, isPdf, runJob } from "./process.js";
 
 const $ = (id) => document.getElementById(id);
 const picks = new WeakMap(),
@@ -17,7 +16,18 @@ let results = [],
 const status = (message) => {
   $("status").textContent = message;
 };
+let controller, archiveURL;
+function setBusy(busy) {
+  working = busy;
+  $("controls").disabled = busy;
+  $("zip").disabled = busy;
+  $("cancel-job").hidden = !busy;
+  controller = busy ? new AbortController() : null;
+}
+$("cancel-job").onclick = () => controller?.abort();
 function resetOutput() {
+  if (archiveURL) URL.revokeObjectURL(archiveURL);
+  archiveURL = null;
   for (const item of results) URL.revokeObjectURL(item.url);
   results = [];
   $("results").hidden = true;
@@ -48,6 +58,7 @@ function addCard(rule) {
   el(".slot-name").value = rule.name;
   el(".format").value = rule.format;
   el(".limit").value = rule.mb;
+  el(".background").value = rule.background ?? "smart";
   function drawFiles() {
     const list = el(".files");
     list.replaceChildren();
@@ -76,14 +87,17 @@ function addCard(rule) {
   }
   function syncFormat() {
     const mode = el(".format").value,
-      pdf = mode !== "jpg";
+      pdf = mode === "original" || mode === "pdf";
+    el(".cutout-settings").hidden = mode !== "png";
     el(".picker").accept = ".jpg,.jpeg,.png,.webp" + (pdf ? ",.pdf" : "");
     el(".drop small").textContent =
       mode === "original"
         ? "JPG、PNG、WebP 或 PDF · 仅检查大小与命名"
         : pdf
           ? "JPG、PNG、WebP 或 PDF · 按清单顺序合并"
-          : "JPG、PNG 或 WebP · 每张单独导出";
+          : mode === "png"
+            ? "JPG、PNG 或 WebP · 每张导出透明 PNG"
+            : "JPG、PNG 或 WebP · 每张单独导出";
   }
   function addFiles(incoming) {
     if (working) return;
@@ -94,7 +108,7 @@ function addCard(rule) {
         !accepts(f) ||
         f.size === 0 ||
         f.size > 40e6 ||
-        (el(".format").value === "jpg" && isPdf(f)),
+        (["jpg", "png"].includes(el(".format").value) && isPdf(f)),
     );
     if (invalid) {
       status(
@@ -136,6 +150,7 @@ function config() {
       name: c.querySelector(".slot-name").value,
       format: c.querySelector(".format").value,
       mb: Number(c.querySelector(".limit").value),
+      background: c.querySelector(".background").value,
     })),
   });
 }
@@ -173,8 +188,11 @@ function openTemplate() {
 }
 openTemplate();
 window.addEventListener("hashchange", (event) => {
-  if (working || (cards().some((card) => picks.get(card).length) &&
-      !confirm("切换分享模板会清空当前文件，继续吗？"))) {
+  if (
+    working ||
+    (cards().some((card) => picks.get(card).length) &&
+      !confirm("切换分享模板会清空当前文件，继续吗？"))
+  ) {
     history.replaceState(null, "", event.oldURL);
     return;
   }
@@ -243,17 +261,15 @@ $("work").onsubmit = async (e) => {
       throw Error("请为「" + c.slots[missing].name + "」选择文件。");
     if (groups.flat().reduce((sum, f) => sum + f.size, 0) > 120e6)
       throw Error("单次整理最多 120 MB，请分批处理。");
-    working = true;
-    $("controls").disabled = true;
+    setBusy(true);
     const used = new Set();
     for (let i = 0; i < c.slots.length; i++) {
       const rule = c.slots[i];
       current = rule.name;
-      const blobs = await convert(
-        groups[i],
-        rule,
-        $("flatten").checked,
+      const blobs = await runJob(
+        { files: groups[i], rule, flatten: $("flatten").checked },
         (name) => status("正在整理 " + current + " · " + name),
+        controller.signal,
       );
       for (const [j, blob] of blobs.entries()) {
         if (!blob.size || blob.size >= Math.round(rule.mb * 1e6))
@@ -303,32 +319,28 @@ $("work").onsubmit = async (e) => {
   } catch (err) {
     status((current ? "「" + current + "」" : "") + err.message);
   } finally {
-    working = false;
-    $("controls").disabled = false;
+    setBusy(false);
   }
 };
 $("zip").onclick = async () => {
   if (working) return;
-  working = true;
-  $("zip").disabled = true;
-  $("controls").disabled = true;
+  setBusy(true);
   try {
-    const files = Object.create(null);
-    for (const item of results)
-      files[item.name] = new Uint8Array(await item.blob.arrayBuffer());
-    const url = URL.createObjectURL(
-      new Blob([zipSync(files, { level: 0 })], { type: "application/zip" }),
-    );
+    if (!archiveURL) {
+      status("正在准备 ZIP…");
+      const items = results.map(({ name, blob }) => ({ name, blob }));
+      archiveURL = URL.createObjectURL(
+        await runJob({ items }, status, controller.signal),
+      );
+    }
     const a = document.createElement("a");
-    a.href = url;
+    a.href = archiveURL;
     a.download = outputName("", $("title").value, "zip", new Set());
     a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    status("ZIP 已准备好，可再次下载。");
   } catch (err) {
     status("打包失败：" + err.message);
   } finally {
-    working = false;
-    $("zip").disabled = false;
-    $("controls").disabled = false;
+    setBusy(false);
   }
 };

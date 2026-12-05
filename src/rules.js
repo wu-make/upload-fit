@@ -18,14 +18,20 @@ export function validate(value) {
     if (
       !s ||
       !string(s.name, 40) ||
-      !["pdf", "jpg", "original"].includes(s.format) ||
+      !["pdf", "jpg", "png", "original"].includes(s.format) ||
+      (s.format === "png" &&
+        !["smart", "portrait", "photo", "diagram"].includes(
+          s.background ?? "smart",
+        )) ||
       !Number.isFinite(s.mb) ||
       s.mb < 0.01 ||
       s.mb > 100 ||
       Math.abs(s.mb * 100 - Math.round(s.mb * 100)) > 1e-8
     )
       throw Error("请检查材料名称、格式和上限（0.01–100 MB，最多两位小数）。");
-    return { name: s.name.trim(), format: s.format, mb: s.mb };
+    const slot = { name: s.name.trim(), format: s.format, mb: s.mb };
+    if (s.format === "png") slot.background = s.background ?? "smart";
+    return slot;
   });
   return { v: 1, title: value.title.trim(), slots };
 }

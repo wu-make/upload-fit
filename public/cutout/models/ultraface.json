@@ -1,0 +1,15 @@
+{
+  "model": "ultraface",
+  "source": "https://github.com/Linzaer/Ultra-Light-Fast-Generic-Face-Detector-1MB/blob/master/models/onnx/version-RFB-320.onnx",
+  "sha256": "34cd7e60aeff28744c657de7a3dc64e872d506741de66987f3426f2b79f88017",
+  "size": 1270727,
+  "chunks": [
+    {
+      "hash": "34cd7e60aeff28744c657de7a3dc64e872d506741de66987f3426f2b79f88017",
+      "offsets": [
+        0,
+        1270727
+      ]
+    }
+  ]
+}

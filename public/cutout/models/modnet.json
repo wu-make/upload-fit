@@ -1,0 +1,36 @@
+{
+  "model": "modnet",
+  "source": "https://huggingface.co/Xenova/modnet/resolve/fa2fa546052fba4c08921230a26cc69a333fca12/onnx/model_fp16.onnx",
+  "sha256": "25f165da9bfd30830a575f1f0490f1acd995975cb349bc02f3d79332e1fe5cf6",
+  "size": 12984781,
+  "chunks": [
+    {
+      "hash": "4bb4ecd289f74a2605e30e81bb77562f2df73b3920cf364f6f57794fc77d5599",
+      "offsets": [
+        0,
+        4194304
+      ]
+    },
+    {
+      "hash": "5e4f96961710795cee743f304b6882bb15feec3ee3ae8ccedb360d2608a18512",
+      "offsets": [
+        4194304,
+        8388608
+      ]
+    },
+    {
+      "hash": "74d80cf9a7c86a296f93c68104c9f32d914098d33c579b5bc5fbe50cb6fdfcad",
+      "offsets": [
+        8388608,
+        12582912
+      ]
+    },
+    {
+      "hash": "7ae96c1d94a4ff1bbe757841d92f9eaec311970292d64ca76da37d87713a6d53",
+      "offsets": [
+        12582912,
+        12984781
+      ]
+    }
+  ]
+}

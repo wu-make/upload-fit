@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#f7f7f1" />
     <meta
       name="description"
-      content="传得上 UploadFit 在本机将照片合成 PDF、压到指定大小、批量命名，并把材料清单做成可分享的模板。"
+      content="传得上 UploadFit 在本机为人像和商品照片去背景、导出透明 PNG、合并 PDF、压到指定大小，支持批量命名与分享材料模板。"
     />
     <title>传得上 UploadFit · 照片合成 PDF、按大小压缩与批量命名</title>
     <link rel="canonical" href="https://wu-make.github.io/upload-fit/" />
@@ -32,7 +32,7 @@
       <div class="lead">
         <p class="eyebrow">材料整理台</p>
         <h1>把材料整理好，<em>再提交。</em></h1>
-        <p>照片合并、文件压缩、统一命名。把提交要求存成模板，下次接着用。</p>
+        <p>照片合并、文件压缩、统一命名。要给照片抠图，可在材料项中选择「去背景 · 透明 PNG」。</p>
       </div>
       <form id="work">
         <fieldset id="controls">
@@ -83,6 +83,7 @@
         </fieldset>
       </form>
       <p role="status" id="status"></p>
+      <button id="cancel-job" type="button" hidden>取消处理</button>
       <section id="results" hidden>
         <div class="section-head">
           <h2>已整理文件</h2>
@@ -109,6 +110,7 @@
             >输出格式<select class="format">
               <option value="pdf">合成一份 PDF</option>
               <option value="jpg">每张输出 JPG</option>
+              <option value="png">去背景 · 透明 PNG</option>
               <option value="original">仅批量命名，保留原格式</option>
             </select></label
           ><label
@@ -122,6 +124,10 @@
               inputmode="decimal"
           /></label>
         </div>
+        <label class="cutout-settings" hidden>背景识别方式
+          <select class="background"><option value="smart">自动判断</option><option value="portrait">人像 / 证件照</option><option value="photo">物体 / 商品照</option><option value="diagram">纯色背景 / 图表</option></select>
+          <small>纯色背景即用。首次处理照片会下载本地模型；抠图最长边 2048 像素。导出前请检查主体边缘。</small>
+        </label>
         <label class="drop"
           ><span aria-hidden="true">↑</span><strong>选择文件或拖到这里</strong
           ><small></small><input class="picker" type="file" multiple

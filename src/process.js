@@ -1,7 +1,6 @@
-import { PDFDocument } from "pdf-lib";
+import { transparentPng } from "./cutout-canvas.js";
 import { generateOutput } from "./figclear/output.js";
 
-const MAX_PAGES = 40;
 export const accepts = (file) => /\.(pdf|png|jpe?g|webp)$/i.test(file.name);
 export const isPdf = (file) => /\.pdf$/i.test(file.name);
 
@@ -20,7 +19,7 @@ async function checkHeader(file) {
     throw Error("文件损坏、扩展名不符或无法解码：" + file.name);
 }
 
-async function photo(file) {
+async function photo(file, longest = 4096) {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
@@ -32,7 +31,7 @@ async function photo(file) {
       throw Error("照片超过 2400 万像素：" + file.name);
     const scale = Math.min(
       1,
-      4096 / Math.max(img.naturalHeight, img.naturalWidth),
+      longest / Math.max(img.naturalHeight, img.naturalWidth),
     );
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
@@ -71,142 +70,106 @@ async function renderSource(bytes) {
   }).promise;
 }
 
-async function addPhotoPage(out, canvas, width, height, budget) {
-  const blob = await jpg(canvas, budget);
-  const image = await out.embedJpg(await blob.arrayBuffer());
-  out.addPage([width, height]).drawImage(image, { x: 0, y: 0, width, height });
+async function imageOperation(op, data, documents) {
+  if (op === "png") return transparentPng(data.image, data.budget);
+  if (op === "page") {
+    if (!documents.has(data.index))
+      documents.set(
+        data.index,
+        renderSource(new Uint8Array(await data.file.arrayBuffer())),
+      );
+    const doc = await documents.get(data.index);
+    const page = await doc.getPage(data.number);
+    const view = page.getViewport({ scale: 1 });
+    const viewport = page.getViewport({
+      scale: Math.min(2, 2400 / Math.max(view.width, view.height)),
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    try {
+      await page.render({ canvas, viewport }).promise;
+      return {
+        width: view.width,
+        height: view.height,
+        blob: await jpg(canvas, data.budget),
+      };
+    } finally {
+      page.cleanup();
+      canvas.width = canvas.height = 1;
+    }
+  }
+  const canvas = await photo(data.file, op === "pixels" ? 2048 : 4096);
+  try {
+    if (op === "check") return true;
+    if (op === "pixels")
+      return canvas
+        .getContext("2d")
+        .getImageData(0, 0, canvas.width, canvas.height);
+    return {
+      width: canvas.width * 0.75,
+      height: canvas.height * 0.75,
+      blob: await jpg(canvas, data.budget),
+    };
+  } finally {
+    canvas.width = canvas.height = 1;
+  }
 }
 
-export async function convert(files, rule, flatten, progress) {
-  const cap = Math.round(rule.mb * 1e6);
-  for (const file of files) await checkHeader(file);
-  if (rule.format === "original") {
-    const originals = [];
-    for (const file of files) {
-      if (file.size >= cap)
-        throw Error(
-          "原文件超限：" + file.name + "。请选择压缩输出或调高上限。",
-        );
-      const ext = file.name.split(".").pop().toLowerCase();
-      const mime = {
-        pdf: "application/pdf",
-        jpg: "image/jpeg",
-        jpeg: "image/jpeg",
-        png: "image/png",
-        webp: "image/webp",
-      }[ext];
-      if (isPdf(file))
-        await PDFDocument.load(await file.arrayBuffer()).catch(() => {
-          throw Error("PDF 已加密或无法读取：" + file.name);
-        });
-      else {
-        const canvas = await photo(file);
-        canvas.width = canvas.height = 1;
-      }
-      originals.push(file.slice(0, file.size, mime));
+export async function runJob(job, progress, signal) {
+  if (job.files) {
+    for (const file of job.files) {
+      await checkHeader(file);
+      if (isPdf(file) && ["jpg", "png"].includes(job.rule.format))
+        throw Error("图片输出仅接受 JPG、PNG、WebP 照片。");
     }
-    return originals;
   }
-  if (rule.format === "jpg") {
-    const result = [];
-    for (const file of files) {
-      if (isPdf(file)) throw Error("JPG 材料项只接受照片。");
-      progress(file.name);
-      result.push(await jpg(await photo(file), cap));
-    }
-    return result;
-  }
-
-  const sources = [];
-  let count = 0,
-    hasPdf = false,
-    forms = false;
-  for (const file of files) {
-    if (isPdf(file)) {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const doc = await PDFDocument.load(bytes).catch(() => {
-        throw Error("PDF 已加密或无法读取：" + file.name);
-      });
-      if (!doc.getPageCount()) throw Error("PDF 没有可用页。");
-      sources.push({ file, bytes, doc });
-      count += doc.getPageCount();
-      hasPdf = true;
-      forms ||= !!doc.catalog.getAcroForm();
-    } else {
-      sources.push({ file });
-      count++;
-    }
-    if (count > MAX_PAGES)
-      throw Error("每份 PDF 最多 40 页。请拆成两个材料项。");
-  }
-  if (files.length === 1 && hasPdf && files[0].size < cap)
-    return [files[0].slice(0, files[0].size, "application/pdf")];
-  let raster = forms;
-  if (forms && !flatten)
-    throw Error("此 PDF 含表单或签名；合并或缩小时请先确认允许转为图片页。");
-  let budget = Math.min(
-    100e6,
-    Math.max(10000, Math.floor((cap - 1500) / count)),
-  );
-  const loaded = new Map();
+  if (signal.aborted) throw Error("已取消。");
+  const worker = new Worker(new URL("./material.worker.js", import.meta.url), {
+    type: "module",
+  });
+  const documents = new Map();
+  let cancel;
   try {
-    for (let attempt = 0; attempt < 8; attempt++) {
-      const out = await PDFDocument.create();
-      for (const source of sources) {
-        progress(source.file.name);
-        if (!source.doc) {
-          const canvas = await photo(source.file);
-          await addPhotoPage(
-            out,
-            canvas,
-            canvas.width * 0.75,
-            canvas.height * 0.75,
-            budget,
-          );
-        } else if (!raster) {
-          const pages = await out.copyPages(
-            source.doc,
-            source.doc.getPageIndices(),
-          );
-          for (const page of pages) out.addPage(page);
-        } else {
-          if (!loaded.has(source))
-            loaded.set(source, await renderSource(source.bytes));
-          const doc = loaded.get(source);
-          for (let i = 1; i <= doc.numPages; i++) {
-            const page = await doc.getPage(i);
-            const view = page.getViewport({ scale: 1 });
-            const viewport = page.getViewport({
-              scale: Math.min(2, 2400 / Math.max(view.width, view.height)),
-            });
-            const canvas = document.createElement("canvas");
-            canvas.width = Math.max(1, Math.ceil(viewport.width));
-            canvas.height = Math.max(1, Math.ceil(viewport.height));
-            await page.render({ canvas, viewport }).promise;
-            await addPhotoPage(out, canvas, view.width, view.height, budget);
-            page.cleanup();
-          }
+    return await new Promise((resolve, reject) => {
+      cancel = () => reject(Error("已取消。"));
+      signal.addEventListener("abort", cancel, { once: true });
+      worker.onerror = () => reject(Error("处理线程中断，请重试或分批处理。"));
+      worker.onmessageerror = () => reject(Error("浏览器无法传递文件数据。"));
+      worker.onmessage = async ({ data }) => {
+        if (data.progress) {
+          progress(data.progress);
+          return;
         }
-      }
-      const blob = new Blob([await out.save()], { type: "application/pdf" });
-      if (blob.size < cap) return [blob];
-      if (hasPdf && !raster) {
-        if (!flatten)
-          throw Error(
-            "保留原 PDF 页后仍超限。可提高上限，或勾选允许转为图片页。",
-          );
-        raster = true;
-        continue;
-      }
-      const next = Math.max(
-        10000,
-        Math.floor(budget * Math.min(0.85, (0.93 * cap) / blob.size)),
-      );
-      if (next === budget) break;
-      budget = next;
-    }
-    throw Error("这个大小无法容纳全部页面，请调高上限或拆分材料项。");
+        if (data.error) {
+          reject(Error(data.error));
+          return;
+        }
+        if (data.done) {
+          resolve(data.value);
+          return;
+        }
+        try {
+          const value = await imageOperation(data.op, data.data, documents);
+          if (!signal.aborted)
+            worker.postMessage(
+              { reply: true, value },
+              data.op === "pixels" ? [value.data.buffer] : [],
+            );
+        } catch (e) {
+          if (!signal.aborted)
+            worker.postMessage({ reply: true, error: e.message });
+        }
+      };
+      worker.postMessage({
+        ...job,
+        assets: new URL("cutout/", document.baseURI).href,
+      });
+    });
   } finally {
-    for (const doc of loaded.values()) await doc.destroy();
+    worker.terminate();
+    signal.removeEventListener("abort", cancel);
+    for (const doc of documents.values())
+      await doc.then((d) => d.destroy()).catch(() => {});
   }
 }
