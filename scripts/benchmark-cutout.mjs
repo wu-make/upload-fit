@@ -30,6 +30,7 @@ for (const device of ["desktop", "mobile"]) {
             },
       );
       await page.goto(site, { waitUntil: "domcontentloaded" });
+      const entry = await page.locator('script[type="module"][src]').first().getAttribute('src');
       await page.locator(".format").selectOption("png");
       await page.locator(".background").selectOption(mode);
       await page.locator(".picker").setInputFiles(file);
@@ -72,7 +73,7 @@ for (const device of ["desktop", "mobile"]) {
         await page.waitForFunction(
           () => window.benchDone > window.benchStart,
           null,
-          { timeout: 360000 },
+          { timeout: 900000 },
         );
         if (!(await page.locator(".action").count()))
           throw Error(await page.locator("#status").textContent());
@@ -95,6 +96,8 @@ for (const device of ["desktop", "mobile"]) {
           device,
           mode,
           run,
+          entry,
+          browserVersion: browser.version(),
           ...timing,
           downloadMs: Math.round(performance.now() - start),
         };

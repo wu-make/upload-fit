@@ -7,11 +7,13 @@ ort.env.wasm.numThreads=1; // Works without SharedArrayBuffer / isolation header
 const sessions=new Map(),masks=new WeakMap(),portraitMasks=new WeakMap(),faceCache=new WeakMap();
 const modelIndex=typeof UPLOADFIT_MODEL_INDEX==='undefined'?null:UPLOADFIT_MODEL_INDEX;
 const wasmPack=typeof UPLOADFIT_WASM==='undefined'?null:UPLOADFIT_WASM;
+const publicSite=new URL(import.meta.url).hostname==='wu-make.github.io';
+const repository='https://raw.githubusercontent.com/wu-make/upload-fit/ad7a6b13fdfa0ff082620b52523a041c0262443c/public/cutout/';
 async function sha256(bytes){
   const digest=await crypto.subtle.digest('SHA-256',bytes);
   return Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
 }
-async function fetchBytes(path,compressed,{timeout=60000,referrerPolicy}={}){
+async function fetchBytes(path,compressed,{timeout=45000,range}={}){
   const controller=new AbortController();
   let timer;
   function watch(){
@@ -20,8 +22,9 @@ async function fetchBytes(path,compressed,{timeout=60000,referrerPolicy}={}){
   }
   watch();
   try{
-    const res=await fetch(new URL(path,import.meta.url),{signal:controller.signal,referrerPolicy});
+    const res=await fetch(new URL(path,import.meta.url),{signal:controller.signal,referrerPolicy:'no-referrer',credentials:'omit',headers:range?{Range:range}:undefined});
     if(!res.ok)throw Error('模型资源下载失败（'+res.status+'），请重试。');
+    if(range&&res.status!==206){controller.abort();throw Error('模型源未提供分段读取');}
     const reader=res.body.getReader(), parts=[];
     while(true){
       watch();
@@ -39,14 +42,19 @@ let wasmReady;
 function prepareWasm(){
   if(!wasmPack||typeof DecompressionStream==='undefined')return Promise.resolve();
   if(!wasmReady)wasmReady=(async()=>{
-    let binary;
-    try{binary=await fetchBytes('./packed/'+wasmPack.packed,true);}
-    catch{
-      try{binary=await fetchBytes('./packed/'+wasmPack.packed,true);}
-      catch{binary=await fetchBytes('./vendor/ort-wasm-simd-threaded.wasm',false);}
+    const local='./packed/'+wasmPack.packed;
+    const sources=[local];
+    if(publicSite)sources.push(repository+'vendor/ort-'+wasmPack.hash.slice(0,16)+'.bin');
+    sources.push(local,'./vendor/ort-wasm-simd-threaded.wasm');
+    for(const [index,url] of sources.entries()){
+      try{
+        const compressed=!url.endsWith('.wasm');
+        const binary=await fetchBytes(url,compressed,{timeout:index===0?18000:45000});
+        if(await sha256(binary)!==wasmPack.hash)throw Error('运行库校验失败，请重试。');
+        ort.env.wasm.wasmBinary=binary;
+        return;
+      }catch(error){if(index===sources.length-1)throw error;}
     }
-    if(await sha256(binary)!==wasmPack.hash)throw Error('运行库校验失败，请重试。');
-    ort.env.wasm.wasmBinary=binary;
   })().catch(e=>{wasmReady=undefined;throw e;});
   return wasmReady;
 }
@@ -55,44 +63,60 @@ async function loadModel(name,progress){
   const buffer=new Uint8Array(manifest.size);
   const cache=typeof caches==='undefined'?null:await caches.open('figclear-models-v2').catch(()=>null);
   let cursor=0,done=0;
-  // On Pages only, use a second GitHub origin for distinct model chunks.
-  // The immutable repository revision contains the original, uncompressed bytes.
-  const useRepository=manifest.chunks.length>1 && new URL(import.meta.url).hostname==='wu-make.github.io';
-  const repository='https://raw.githubusercontent.com/wu-make/upload-fit/fa50596710406c4fbd1b1a37933ec00b0a37bf24/public/cutout/models/';
-  let repositoryAvailable=useRepository;
-  async function next(fromRepository=false){
+  const external=publicSite && manifest.chunks.length>1;
+  const disabled=new Set();
+  async function download(source,chunk){
+    const path='./models/'+chunk.hash;
+    if(source==='repository')return fetchBytes(repository+'models/'+chunk.hash,false,{timeout:25000});
+    if(source==='upstream'){
+      if(name==='isnet')return fetchBytes(manifest.source+chunk.hash,false,{timeout:25000});
+      const [start,end]=chunk.offsets;
+      return fetchBytes(manifest.source,false,{timeout:25000,range:'bytes='+start+'-'+(end-1)});
+    }
+    if(source==='original'||!chunk.packed||typeof DecompressionStream==='undefined')return fetchBytes(path,false);
+    const packed=await fetchBytes('./packed/'+chunk.packed,true,{timeout:30000});
+    const mid=Math.ceil(packed.length/2),bytes=new Uint8Array(packed.length);
+    for(let i=0;i<mid;i++){
+      bytes[2*i]=packed[i];
+      if(i+mid<packed.length)bytes[2*i+1]=packed[mid+i];
+    }
+    return bytes;
+  }
+  async function valid(bytes,chunk){
+    return bytes && bytes.length===chunk.offsets[1]-chunk.offsets[0] && await sha256(bytes)===chunk.hash;
+  }
+  async function next(primary){
     while(cursor<manifest.chunks.length){
-      const chunk=manifest.chunks[cursor++],path='./models/'+chunk.hash,url=new URL(path,import.meta.url).href;
-      let stored=await cache?.match(url).catch(()=>null);
-      let bytes=stored?new Uint8Array(await stored.arrayBuffer()):null;
-      for(let attempt=0;attempt<3;attempt++){
-        try{if(!bytes){
-          if(fromRepository && repositoryAvailable && attempt===0){
-            bytes=await fetchBytes(repository+chunk.hash,false,{timeout:15000,referrerPolicy:'no-referrer'});
-          }else if(chunk.packed && typeof DecompressionStream!=='undefined' && attempt<2){
-            const packed=await fetchBytes('./packed/'+chunk.packed,true);
-            const mid=Math.ceil(packed.length/2);bytes=new Uint8Array(packed.length);
-            for(let i=0;i<mid;i++){bytes[2*i]=packed[i];if(i+mid<packed.length)bytes[2*i+1]=packed[mid+i];}
-          }else bytes=await fetchBytes(path,false);
-        }}catch(error){
-          if(fromRepository && attempt===0)repositoryAvailable=false;
-          if(attempt===2)throw error;bytes=null;continue;
+      const chunk=manifest.chunks[cursor++],url=new URL('./models/'+chunk.hash,import.meta.url).href;
+      const cached=await cache?.match(url).catch(()=>null);
+      let bytes=await cached?.arrayBuffer().then(b=>new Uint8Array(b)).catch(()=>null);
+      if(!await valid(bytes,chunk)){
+        const sources=new Set([primary,'site',...(external?['repository','upstream']:[]),'original']);
+        let lastError;
+        for(const source of sources){
+          if(disabled.has(source))continue;
+          try{
+            bytes=await download(source,chunk);
+            if(!await valid(bytes,chunk))throw Error('模型分块校验失败，请重试。');
+            lastError=null;
+            break;
+          }catch(error){
+            lastError=error;
+            if(source==='repository'||source==='upstream')disabled.add(source);
+          }
         }
-        if(bytes.length===chunk.offsets[1]-chunk.offsets[0] && await sha256(bytes)===chunk.hash)break;
-        bytes=null;stored=null;await cache?.delete(url).catch(()=>{});
+        if(lastError)throw lastError;
+        await cache?.put(url,new Response(bytes)).catch(()=>{});
       }
-      if(!bytes)throw Error('模型校验失败，请重试。');
       buffer.set(bytes,chunk.offsets[0]);done+=bytes.length;
       progress('正在准备 '+name.toUpperCase()+' 模型 '+Math.round(done/manifest.size*100)+'%');
-      if(cache && !stored)await cache.put(url,new Response(bytes)).catch(()=>{});
     }
   }
-  const remoteCount=useRepository?(name==='isnet'?6:1):0;
-  const localCount=Math.min(6,Math.max(1,manifest.chunks.length-remoteCount));
-  // Start the repository lane first for a full-size chunk, not the short last chunk.
-  const remote=Array.from({length:remoteCount},()=>next(true));
-  const local=Array.from({length:localCount},()=>next());
-  await Promise.all([prepareWasm(),...local,...remote]);
+  const wasm=prepareWasm();
+  // Workers on faster origins take the next free chunk. On other hosts every
+  // request stays local. All representations must match the original chunk hash.
+  const lanes=external?(name==='isnet'?['upstream','repository','site','upstream','repository','site','upstream','repository','site']:['upstream','repository','site','site']):Array(Math.min(6,manifest.chunks.length)).fill('site');
+  await Promise.all([wasm,...lanes.map(next)]);
   progress('正在初始化主体识别…');
   return ort.InferenceSession.create(buffer,{executionProviders:['wasm'],graphOptimizationLevel:'all',logSeverityLevel:3});
 }
