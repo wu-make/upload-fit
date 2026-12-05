@@ -1,0 +1,28 @@
+name: Measure live cutout and download times
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chrome webkit
+      - name: Get the two public reference photos
+        run: |
+          curl -fsSL --retry 3 -o portrait.png https://raw.githubusercontent.com/scikit-image/scikit-image/v0.24.0/skimage/data/astronaut.png
+          curl -fsSL --retry 3 -o object.png https://huggingface.co/datasets/huggingface/documentation-images/resolve/main/coco_sample.png
+          echo '88431cd9653ccd539741b555fb0a46b61558b301d4110412b5bc28b5e3ea6cb5  portrait.png' | sha256sum -c
+          echo 'cf6f3c4befa148732c7453e0de5afab00f682427435fead2d88b07a9615cdac2  object.png' | sha256sum -c
+      - run: node scripts/benchmark-cutout.mjs https://wu-make.github.io/upload-fit/ results portrait.png object.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: live-cutout-results
+          path: results
+          retention-days: 14
