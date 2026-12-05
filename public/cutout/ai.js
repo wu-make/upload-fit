@@ -12,10 +12,28 @@ async function sha256(bytes){
   return Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
 }
 async function fetchBytes(path,compressed,{timeout=60000,referrerPolicy}={}){
-  const res=await fetch(new URL(path,import.meta.url),{signal:AbortSignal.timeout(timeout),referrerPolicy});
-  if(!res.ok)throw Error('模型资源下载失败（'+res.status+'），请重试。');
-  if(!compressed)return new Uint8Array(await res.arrayBuffer());
-  return new Uint8Array(await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  const controller=new AbortController();
+  let timer;
+  function watch(){
+    clearTimeout(timer);
+    timer=setTimeout(()=>controller.abort(),timeout);
+  }
+  watch();
+  try{
+    const res=await fetch(new URL(path,import.meta.url),{signal:controller.signal,referrerPolicy});
+    if(!res.ok)throw Error('模型资源下载失败（'+res.status+'），请重试。');
+    const reader=res.body.getReader(), parts=[];
+    while(true){
+      watch();
+      const {done,value}=await reader.read();
+      if(done)break;
+      parts.push(value);
+    }
+    clearTimeout(timer);
+    const packet=new Blob(parts);
+    const bytes=compressed?await new Response(packet.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer():await packet.arrayBuffer();
+    return new Uint8Array(bytes);
+  }finally{clearTimeout(timer);}
 }
 let wasmReady;
 function prepareWasm(){
@@ -23,7 +41,10 @@ function prepareWasm(){
   if(!wasmReady)wasmReady=(async()=>{
     let binary;
     try{binary=await fetchBytes('./packed/'+wasmPack.packed,true);}
-    catch{binary=await fetchBytes('./vendor/ort-wasm-simd-threaded.wasm',false);}
+    catch{
+      try{binary=await fetchBytes('./packed/'+wasmPack.packed,true);}
+      catch{binary=await fetchBytes('./vendor/ort-wasm-simd-threaded.wasm',false);}
+    }
     if(await sha256(binary)!==wasmPack.hash)throw Error('运行库校验失败，请重试。');
     ort.env.wasm.wasmBinary=binary;
   })().catch(e=>{wasmReady=undefined;throw e;});
@@ -34,9 +55,9 @@ async function loadModel(name,progress){
   const buffer=new Uint8Array(manifest.size);
   const cache=typeof caches==='undefined'?null:await caches.open('figclear-models-v2').catch(()=>null);
   let cursor=0,done=0;
-  // On Pages only, use a second GitHub origin for distinct IS-Net chunks.
+  // On Pages only, use a second GitHub origin for distinct model chunks.
   // The immutable repository revision contains the original, uncompressed bytes.
-  const useRepository=name==='isnet' && new URL(import.meta.url).hostname==='wu-make.github.io';
+  const useRepository=manifest.chunks.length>1 && new URL(import.meta.url).hostname==='wu-make.github.io';
   const repository='https://raw.githubusercontent.com/wu-make/upload-fit/fa50596710406c4fbd1b1a37933ec00b0a37bf24/public/cutout/models/';
   let repositoryAvailable=useRepository;
   async function next(fromRepository=false){
@@ -47,7 +68,7 @@ async function loadModel(name,progress){
       for(let attempt=0;attempt<3;attempt++){
         try{if(!bytes){
           if(fromRepository && repositoryAvailable && attempt===0){
-            bytes=await fetchBytes(repository+chunk.hash,false,{timeout:30000,referrerPolicy:'no-referrer'});
+            bytes=await fetchBytes(repository+chunk.hash,false,{timeout:15000,referrerPolicy:'no-referrer'});
           }else if(chunk.packed && typeof DecompressionStream!=='undefined' && attempt<2){
             const packed=await fetchBytes('./packed/'+chunk.packed,true);
             const mid=Math.ceil(packed.length/2);bytes=new Uint8Array(packed.length);
@@ -66,8 +87,11 @@ async function loadModel(name,progress){
       if(cache && !stored)await cache.put(url,new Response(bytes)).catch(()=>{});
     }
   }
-  const local=Array.from({length:Math.min(useRepository?6:8,manifest.chunks.length)},()=>next());
-  const remote=useRepository?Array.from({length:6},()=>next(true)):[];
+  const remoteCount=useRepository?(name==='isnet'?6:1):0;
+  const localCount=Math.min(6,Math.max(1,manifest.chunks.length-remoteCount));
+  // Start the repository lane first for a full-size chunk, not the short last chunk.
+  const remote=Array.from({length:remoteCount},()=>next(true));
+  const local=Array.from({length:localCount},()=>next());
   await Promise.all([prepareWasm(),...local,...remote]);
   progress('正在初始化主体识别…');
   return ort.InferenceSession.create(buffer,{executionProviders:['wasm'],graphOptimizationLevel:'all',logSeverityLevel:3});
