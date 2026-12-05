@@ -116,6 +116,14 @@ async function imageOperation(op, data, documents) {
   }
 }
 
+let idleCutout = null,
+  idleTimer;
+function releaseIdle() {
+  clearTimeout(idleTimer);
+  idleCutout?.worker.terminate();
+  idleCutout = null;
+}
+window.addEventListener("pagehide", releaseIdle);
 export async function runJob(job, progress, signal) {
   if (job.files) {
     for (const file of job.files) {
@@ -125,11 +133,21 @@ export async function runJob(job, progress, signal) {
     }
   }
   if (signal.aborted) throw Error("已取消。");
-  const worker = new Worker(new URL("./material.worker.js", import.meta.url), {
-    type: "module",
-  });
+  const mode =
+    job.rule?.format === "png" ? (job.rule.background ?? "smart") : null;
+  const reusable = mode && idleCutout?.mode === mode ? idleCutout.worker : null;
+  if (reusable) {
+    clearTimeout(idleTimer);
+    idleCutout = null;
+  } else if (mode) releaseIdle();
+  const worker =
+    reusable ||
+    new Worker(new URL("./material.worker.js", import.meta.url), {
+      type: "module",
+    });
   const documents = new Map();
-  let cancel;
+  let cancel,
+    successful = false;
   try {
     return await new Promise((resolve, reject) => {
       cancel = () => reject(Error("已取消。"));
@@ -146,6 +164,7 @@ export async function runJob(job, progress, signal) {
           return;
         }
         if (data.done) {
+          successful = true;
           resolve(data.value);
           return;
         }
@@ -167,7 +186,12 @@ export async function runJob(job, progress, signal) {
       });
     });
   } finally {
-    worker.terminate();
+    if (mode && successful && !signal.aborted) {
+      worker.onmessage = worker.onerror = worker.onmessageerror = null;
+      releaseIdle();
+      idleCutout = { mode, worker };
+      idleTimer = setTimeout(releaseIdle, 90000);
+    } else worker.terminate();
     signal.removeEventListener("abort", cancel);
     for (const doc of documents.values())
       await doc.then((d) => d.destroy()).catch(() => {});

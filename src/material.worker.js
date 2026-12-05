@@ -1,5 +1,4 @@
-import { PDFDocument } from "pdf-lib";
-import { Zip, ZipPassThrough } from "fflate";
+import cutoutPath from "./generated/cutout-path.js";
 import {
   workerCanvasAvailable,
   readPixels,
@@ -15,6 +14,7 @@ function browser(op, data, transfer = []) {
   });
 }
 async function archive(items) {
+  const { Zip, ZipPassThrough } = await import("fflate");
   const parts = [];
   const zip = new Zip((error, chunk) => {
     if (error) throw error;
@@ -36,6 +36,7 @@ async function archive(items) {
   return new Blob(parts, { type: "application/zip" });
 }
 async function parse(file) {
+  const { PDFDocument } = await import("pdf-lib");
   try {
     return await PDFDocument.load(await file.arrayBuffer());
   } catch {
@@ -43,6 +44,7 @@ async function parse(file) {
   }
 }
 async function buildPdf(files, cap, flatten) {
+  const { PDFDocument } = await import("pdf-lib");
   let count = 0,
     hasPdf = false,
     forms = false;
@@ -126,9 +128,7 @@ async function convert({ files, rule, flatten, assets }) {
       else await browser("check", { file });
       outputs.push(file.slice(0, file.size, mime));
     } else if (rule.format === "png") {
-      const { segment } = await import(
-        /* @vite-ignore */ assets + "segment.js"
-      );
+      const { segment } = await import(/* @vite-ignore */ assets + cutoutPath);
       const offscreen = workerCanvasAvailable();
       const image = offscreen
         ? await readPixels(file)

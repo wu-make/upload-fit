@@ -1,4 +1,5 @@
 import { mkdir, cp } from "node:fs/promises";
+import "./pack-cutout.mjs";
 const dest = "public/pdf-assets/";
 await mkdir(dest, { recursive: true });
 for (const dir of ["cmaps", "standard_fonts", "wasm", "iccs", "LICENSE"])

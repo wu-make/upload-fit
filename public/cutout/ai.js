@@ -5,29 +5,58 @@ import {prepareInput,resizeSubjectAlpha} from './sampling.js';
 ort.env.wasm.wasmPaths=new URL('./vendor/',import.meta.url).href;
 ort.env.wasm.numThreads=1; // Works without SharedArrayBuffer / isolation headers.
 const sessions=new Map(),masks=new WeakMap(),portraitMasks=new WeakMap(),faceCache=new WeakMap();
+const modelIndex=typeof UPLOADFIT_MODEL_INDEX==='undefined'?null:UPLOADFIT_MODEL_INDEX;
+const wasmPack=typeof UPLOADFIT_WASM==='undefined'?null:UPLOADFIT_WASM;
+async function sha256(bytes){
+  const digest=await crypto.subtle.digest('SHA-256',bytes);
+  return Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
+}
+async function fetchBytes(path,compressed){
+  const res=await fetch(new URL(path,import.meta.url),{signal:AbortSignal.timeout(60000)});
+  if(!res.ok)throw Error('模型资源下载失败（'+res.status+'），请重试。');
+  if(!compressed)return new Uint8Array(await res.arrayBuffer());
+  return new Uint8Array(await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+}
+let wasmReady;
+function prepareWasm(){
+  if(!wasmPack||typeof DecompressionStream==='undefined')return Promise.resolve();
+  if(!wasmReady)wasmReady=(async()=>{
+    let binary;
+    try{binary=await fetchBytes('./packed/'+wasmPack.packed,true);}
+    catch{binary=await fetchBytes('./vendor/ort-wasm-simd-threaded.wasm',false);}
+    if(await sha256(binary)!==wasmPack.hash)throw Error('运行库校验失败，请重试。');
+    ort.env.wasm.wasmBinary=binary;
+  })().catch(e=>{wasmReady=undefined;throw e;});
+  return wasmReady;
+}
 async function loadModel(name,progress){
-  const response=await fetch(new URL('./models/'+name+'.json',import.meta.url),{signal:AbortSignal.timeout(30000)});
-  if(!response.ok)throw Error('模型清单加载失败，请检查网络后重试');
-  const manifest=await response.json(),buffer=new Uint8Array(manifest.size);
-  let done=0,cursor=0;
+  const manifest=modelIndex?.[name]??await (await fetch(new URL('./models/'+name+'.json',import.meta.url))).json();
+  const buffer=new Uint8Array(manifest.size);
   const cache=typeof caches==='undefined'?null:await caches.open('figclear-models-v2').catch(()=>null);
-  async function next(){while(cursor<manifest.chunks.length){
-    const chunk=manifest.chunks[cursor++],url=new URL('./models/'+chunk.hash,import.meta.url).href;
-    let stored=cache?await cache.match(url):null,bytes;
-    for(let attempt=0;attempt<2;attempt++){
-      const r=stored??await fetch(url,{signal:AbortSignal.timeout(45000)});
-      if(!r.ok)throw Error('模型下载失败（'+r.status+'），原图未改变，请重试');
-      bytes=new Uint8Array(await r.arrayBuffer());
-      const digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(v=>v.toString(16).padStart(2,'0')).join('');
-      if(digest===chunk.hash&&bytes.length===chunk.offsets[1]-chunk.offsets[0])break;
-      bytes=null;stored=null;if(cache)await cache.delete(url);
+  let cursor=0,done=0;
+  async function next(){
+    while(cursor<manifest.chunks.length){
+      const chunk=manifest.chunks[cursor++],path='./models/'+chunk.hash,url=new URL(path,import.meta.url).href;
+      const stored=await cache?.match(url).catch(()=>null);
+      let bytes=stored?new Uint8Array(await stored.arrayBuffer()):null;
+      for(let attempt=0;attempt<3;attempt++){
+        try{if(!bytes){
+          if(chunk.packed && typeof DecompressionStream!=='undefined' && attempt<2){
+            const packed=await fetchBytes('./packed/'+chunk.packed,true);
+            const mid=Math.ceil(packed.length/2);bytes=new Uint8Array(packed.length);
+            for(let i=0;i<mid;i++){bytes[2*i]=packed[i];if(i+mid<packed.length)bytes[2*i+1]=packed[mid+i];}
+          }else bytes=await fetchBytes(path,false);
+        }}catch(error){if(attempt===2)throw error;bytes=null;continue;}
+        if(bytes.length===chunk.offsets[1]-chunk.offsets[0] && await sha256(bytes)===chunk.hash)break;
+        bytes=null;await cache?.delete(url);
+      }
+      if(!bytes)throw Error('模型校验失败，请重试。');
+      buffer.set(bytes,chunk.offsets[0]);done+=bytes.length;
+      progress('正在准备 '+name.toUpperCase()+' 模型 '+Math.round(done/manifest.size*100)+'%');
+      if(cache && !stored)await cache.put(url,new Response(bytes)).catch(()=>{});
     }
-    if(!bytes)throw Error('模型完整性校验失败，请重试');
-    buffer.set(bytes,chunk.offsets[0]);done+=bytes.length;
-    progress('正在准备本地 '+name.toUpperCase()+' 模型 '+Math.round(done/manifest.size*100)+'%（约 '+Math.ceil(manifest.size/1e6)+' MB）');
-    if(cache&&!stored)await cache.put(url,new Response(bytes,{headers:{'Content-Type':'application/octet-stream'}})).catch(()=>{});
-  }}
-  await Promise.all(Array.from({length:3},next));
+  }
+  await Promise.all([prepareWasm(),...Array.from({length:Math.min(8,manifest.chunks.length)},next)]);
   progress('正在初始化主体识别…');
   return ort.InferenceSession.create(buffer,{executionProviders:['wasm'],graphOptimizationLevel:'all',logSeverityLevel:3});
 }
