@@ -27,11 +27,20 @@ for (const name of ["isnet", "modnet", "ultraface"]) {
   const manifest = JSON.parse(
     await readFile(base + "models/" + name + ".json", "utf8"),
   );
+  const packets = [];
   for (const chunk of manifest.chunks) {
     const bytes = await readFile(base + "models/" + chunk.hash);
     if (hash(bytes) !== chunk.hash)
       throw Error("Model checksum mismatch: " + name);
     chunk.packed = await pack(bytes, true);
+    const packet = await readFile(packed + chunk.packed);
+    chunk.packedSize = packet.length;
+    packets.push(packet);
+  }
+  if (packets.length > 1) {
+    const stream = Buffer.concat(packets);
+    manifest.bundle = hash(stream) + ".bin";
+    await writeFile(packed + manifest.bundle, stream);
   }
   models[name] = manifest;
 }
