@@ -53,7 +53,10 @@ function prepareWasm(){
         if(await sha256(binary)!==wasmPack.hash)throw Error('运行库校验失败，请重试。');
         ort.env.wasm.wasmBinary=binary;
         return;
-      }catch(error){if(index===sources.length-1)throw error;}
+      }catch{
+        if(index===sources.length-1)throw Error('运行库下载中断，请在网络稳定后重试。');
+        await new Promise(resolve=>setTimeout(resolve,1000*(index+1)));
+      }
     }
   })().catch(e=>{wasmReady=undefined;throw e;});
   return wasmReady;
@@ -64,7 +67,6 @@ async function loadModel(name,progress){
   const cache=typeof caches==='undefined'?null:await caches.open('figclear-models-v2').catch(()=>null);
   let cursor=0,done=0;
   const external=publicSite && manifest.chunks.length>1;
-  const disabled=new Set();
   async function download(source,chunk){
     const path='./models/'+chunk.hash;
     if(source==='repository')return fetchBytes(repository+'models/'+chunk.hash,false,{timeout:25000});
@@ -85,38 +87,57 @@ async function loadModel(name,progress){
   async function valid(bytes,chunk){
     return bytes && bytes.length===chunk.offsets[1]-chunk.offsets[0] && await sha256(bytes)===chunk.hash;
   }
-  async function next(primary){
-    while(cursor<manifest.chunks.length){
-      const chunk=manifest.chunks[cursor++],url=new URL('./models/'+chunk.hash,import.meta.url).href;
-      const cached=await cache?.match(url).catch(()=>null);
-      let bytes=await cached?.arrayBuffer().then(b=>new Uint8Array(b)).catch(()=>null);
-      if(!await valid(bytes,chunk)){
-        const sources=new Set([primary,'site',...(external?['repository','upstream']:[]),'original']);
-        let lastError;
-        for(const source of sources){
-          if(disabled.has(source))continue;
-          try{
-            bytes=await download(source,chunk);
-            if(!await valid(bytes,chunk))throw Error('模型分块校验失败，请重试。');
-            lastError=null;
-            break;
-          }catch(error){
-            lastError=error;
-            if(source==='repository'||source==='upstream')disabled.add(source);
-          }
-        }
-        if(lastError)throw lastError;
-        await cache?.put(url,new Response(bytes)).catch(()=>{});
-      }
-      buffer.set(bytes,chunk.offsets[0]);done+=bytes.length;
-      progress('正在准备 '+name.toUpperCase()+' 模型 '+Math.round(done/manifest.size*100)+'%');
-    }
+  function save(chunk,bytes){
+    buffer.set(bytes,chunk.offsets[0]);done+=bytes.length;
+    progress('正在准备 '+name.toUpperCase()+' 模型 '+Math.round(done/manifest.size*100)+'%');
   }
-  const wasm=prepareWasm();
-  // Workers on faster origins take the next free chunk. On other hosts every
-  // request stays local. All representations must match the original chunk hash.
-  const lanes=external?(name==='isnet'?['upstream','repository','site','upstream','repository','site','upstream','repository','site']:['upstream','repository','site','site']):Array(Math.min(6,manifest.chunks.length)).fill('site');
-  await Promise.all([wasm,...lanes.map(next)]);
+  async function load(chunk,source){
+    const url=new URL('./models/'+chunk.hash,import.meta.url).href;
+    const bytes=await download(source,chunk);
+    if(!await valid(bytes,chunk))throw Error('模型分块校验失败，请重试。');
+    save(chunk,bytes);
+    await cache?.put(url,new Response(bytes)).catch(()=>{});
+  }
+  async function weights(){
+    const pending=[];
+    async function inspect(){
+      while(cursor<manifest.chunks.length){
+        const chunk=manifest.chunks[cursor++],url=new URL('./models/'+chunk.hash,import.meta.url).href;
+        const cached=await cache?.match(url).catch(()=>null);
+        const bytes=await cached?.arrayBuffer().then(b=>new Uint8Array(b)).catch(()=>null);
+        if(await valid(bytes,chunk))save(chunk,bytes);
+        else pending.push(chunk);
+      }
+    }
+    await Promise.all(Array.from({length:4},inspect));
+    pending.sort((a,b)=>a.offsets[0]-b.offsets[0]);
+    async function lane(source){
+      while(pending.length){
+        const chunk=pending.shift();
+        try{await load(chunk,source);}
+        catch{
+          // Release this connection. Other origins can take the unfinished chunk.
+          pending.push(chunk);
+          return;
+        }
+      }
+    }
+    const lanes=external?(name==='isnet'?['upstream','repository','site','upstream','repository','site']:['upstream','repository','site','site']):Array(Math.min(6,pending.length)).fill('site');
+    await Promise.all(lanes.map(lane));
+    // A network change can reset every in-flight fetch together. Keep successes,
+    // wait for connectivity to settle, then retry only outstanding chunks.
+    const recovery=external?['site','repository','upstream','original']:['site','original'];
+    for(let pass=0;pending.length && pass<2;pass++){
+      progress('连接中断，正在续传 '+name.toUpperCase()+' 剩余 '+pending.length+' 个分块…');
+      await new Promise(resolve=>setTimeout(resolve,1000*(pass+1)));
+      for(const source of recovery){
+        if(!pending.length)break;
+        await lane(source);
+      }
+    }
+    if(pending.length)throw Error('模型下载中断。请在网络稳定后再试，已校验的分块会保留。');
+  }
+  await Promise.all([prepareWasm(),weights()]);
   progress('正在初始化主体识别…');
   return ort.InferenceSession.create(buffer,{executionProviders:['wasm'],graphOptimizationLevel:'all',logSeverityLevel:3});
 }
