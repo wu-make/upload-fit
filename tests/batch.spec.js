@@ -2,13 +2,13 @@ import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
 test("批量命名保持原字节并拦截超限，JPG 压缩复核真实下载体积", async ({
-  page,
+  page, baseURL,
 }) => {
   const outbound = [];
   page.on("request", (r) => {
     if (
       r.url().startsWith("http") &&
-      !r.url().startsWith("http://127.0.0.1:4186/")
+      new URL(r.url()).origin !== new URL(baseURL).origin
     )
       outbound.push(r.url());
   });

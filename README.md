@@ -1,8 +1,12 @@
 # 📁 传得上 · UploadFit
 
+**[打开在线整理台 ↗](https://wu-make.github.io/upload-fit/)**　·　[试用报名材料模板](https://wu-make.github.io/upload-fit/#t=%7B%22v%22%3A1%2C%22title%22%3A%22%E6%8A%A5%E5%90%8D%E6%9D%90%E6%96%99%22%2C%22slots%22%3A%5B%7B%22name%22%3A%22%E7%94%B3%E8%AF%B7%E8%A1%A8%22%2C%22format%22%3A%22pdf%22%2C%22mb%22%3A2%7D%2C%7B%22name%22%3A%22%E6%8A%A5%E5%90%8D%E7%85%A7%22%2C%22format%22%3A%22jpg%22%2C%22mb%22%3A0.2%7D%5D%7D)　·　[手机界面](docs/mobile.png)
+
 报名系统只收一份 2 MB 以内的 PDF，手机里却是几张照片。把照片放进「传得上」，排好页序，填上限额，就能下载合并后的文件。结果旁边会列出实际字节数，点 **预览** 可以放大检查小字和印章。
 
-UploadFit is a local-first, mobile-friendly **photo to PDF** tool for file submissions. Merge JPG, PNG, WebP and PDF files, compress to a target file size, batch rename attachments, and share a reusable document checklist.
+例如，通知里写着“申请表交一份 PDF，报名照交 JPG，照片小于 200 KB”。打开上面的报名模板，把申请表正反面放进第一项，照片放进第二项，点 **整理并检查文件**。两份材料各有一个下载按钮，交到不同的上传框也方便。
+
+**English** · Use UploadFit in your phone or desktop browser to turn photos into a PDF, compress an attachment to a file size limit, or batch rename documents. A shared checklist opens with the same file requirements and empty file pickers. Your files are processed on your device.
 
 ![传得上桌面界面：左侧排列文件，右侧设定命名和模板，底部可预览、下载或打包](docs/desktop.png)
 
@@ -69,4 +73,4 @@ npm run test:browser
 
 如需独立验算，运行完整浏览器测试后，用装有 Pillow 的 Python 和 Poppler 命令行工具执行 `python tests/check_exports.py`。它会渲染三组浏览器导出的 PDF，核对调序后的页面颜色、合并后的文本和扫描件的实际字节数。移动端覆盖 Edge 和 WebKit 的触屏视口模拟。
 
-如果你把它用进了报名通知或团队收材料的流程，欢迎点个 ⭐，也欢迎在 Issue 里留下你遇到的文件限制。
+遇到难处理的材料，可以在 [Issues](https://github.com/wu-make/upload-fit/issues) 里写下原格式、文件大小和目标上限，附一份能复现问题的虚构样本即可。想留着下次收材料时用，可以把在线页加入书签，或给仓库点个 ⭐。

@@ -1,10 +1,12 @@
 import { defineConfig } from "@playwright/test";
+const live = process.env.UPLOADFIT_LIVE === "1";
+const baseURL = live ? "https://wu-make.github.io/upload-fit/" : "http://127.0.0.1:4186/upload-fit/";
 export default defineConfig({
   testDir: "tests",
   testMatch: "**/*.spec.js",
   workers: 1,
   timeout: 60000,
-  use: { baseURL: "http://127.0.0.1:4186/upload-fit/", acceptDownloads: true },
+  use: { baseURL, acceptDownloads: true },
   projects: [
     {
       name: "desktop",
@@ -38,7 +40,7 @@ export default defineConfig({
       },
     },
   ],
-  webServer: {
+  webServer: live ? undefined : {
     command: "npm run preview:test",
     url: "http://127.0.0.1:4186/upload-fit/",
     reuseExistingServer: false,
