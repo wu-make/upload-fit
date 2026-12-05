@@ -11,8 +11,8 @@ async function sha256(bytes){
   const digest=await crypto.subtle.digest('SHA-256',bytes);
   return Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
 }
-async function fetchBytes(path,compressed){
-  const res=await fetch(new URL(path,import.meta.url),{signal:AbortSignal.timeout(60000)});
+async function fetchBytes(path,compressed,{timeout=60000,referrerPolicy}={}){
+  const res=await fetch(new URL(path,import.meta.url),{signal:AbortSignal.timeout(timeout),referrerPolicy});
   if(!res.ok)throw Error('模型资源下载失败（'+res.status+'），请重试。');
   if(!compressed)return new Uint8Array(await res.arrayBuffer());
   return new Uint8Array(await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
@@ -29,102 +29,46 @@ function prepareWasm(){
   })().catch(e=>{wasmReady=undefined;throw e;});
   return wasmReady;
 }
-function unshuffle(packed){
-  const mid=Math.ceil(packed.length/2), bytes=new Uint8Array(packed.length);
-  for(let i=0;i<mid;i++){
-    bytes[2*i]=packed[i];
-    if(i+mid<packed.length)bytes[2*i+1]=packed[mid+i];
-  }
-  return bytes;
-}
-async function streamModel(manifest,accept){
-  const controller=new AbortController();
-  let timer;
-  const resetTimeout=()=>{
-    clearTimeout(timer);
-    timer=setTimeout(()=>controller.abort(),45000);
-  };
-  resetTimeout();
-  try{
-    const response=await fetch(new URL('./packed/'+manifest.bundle,import.meta.url),{signal:controller.signal});
-    if(!response.ok||!response.body)throw Error('无法读取连续模型文件');
-    const reader=response.body.getReader();
-    let frame=new Uint8Array(0);
-    for(const chunk of manifest.chunks){
-      const packet=new Uint8Array(chunk.packedSize);
-      let used=0;
-      while(used<packet.length){
-        if(!frame.length){
-          resetTimeout();
-          const result=await reader.read();
-          if(result.done)throw Error('模型文件传输不完整');
-          frame=result.value;
-        }
-        const count=Math.min(frame.length,packet.length-used);
-        packet.set(frame.subarray(0,count),used);
-        used+=count;
-        frame=frame.subarray(count);
-      }
-      const decoded=new Blob([packet]).stream().pipeThrough(new DecompressionStream('gzip'));
-      await accept(chunk,unshuffle(new Uint8Array(await new Response(decoded).arrayBuffer())));
-    }
-  }finally{
-    clearTimeout(timer);
-    controller.abort();
-  }
-}
 async function loadModel(name,progress){
   const manifest=modelIndex?.[name]??await (await fetch(new URL('./models/'+name+'.json',import.meta.url))).json();
   const buffer=new Uint8Array(manifest.size);
   const cache=typeof caches==='undefined'?null:await caches.open('figclear-models-v2').catch(()=>null);
   let cursor=0,done=0;
-  const accepted=new Set();
-  function record(chunk,bytes){
-    buffer.set(bytes,chunk.offsets[0]);accepted.add(chunk);done+=bytes.length;
-    progress('正在准备 '+name.toUpperCase()+' 模型 '+Math.round(done/manifest.size*100)+'%');
-  }
-  const cacheURL=chunk=>new URL('./models/'+chunk.hash,import.meta.url).href;
-  async function valid(chunk,bytes){
-    return bytes.length===chunk.offsets[1]-chunk.offsets[0] && await sha256(bytes)===chunk.hash;
-  }
-  async function next(){
+  // On Pages only, use a second GitHub origin for distinct IS-Net chunks.
+  // The immutable repository revision contains the original, uncompressed bytes.
+  const useRepository=name==='isnet' && new URL(import.meta.url).hostname==='wu-make.github.io';
+  const repository='https://raw.githubusercontent.com/wu-make/upload-fit/fa50596710406c4fbd1b1a37933ec00b0a37bf24/public/cutout/models/';
+  let repositoryAvailable=useRepository;
+  async function next(fromRepository=false){
     while(cursor<manifest.chunks.length){
       const chunk=manifest.chunks[cursor++],path='./models/'+chunk.hash,url=new URL(path,import.meta.url).href;
-      if(accepted.has(chunk))continue;
-      const stored=await cache?.match(url).catch(()=>null);
+      let stored=await cache?.match(url).catch(()=>null);
       let bytes=stored?new Uint8Array(await stored.arrayBuffer()):null;
       for(let attempt=0;attempt<3;attempt++){
         try{if(!bytes){
-          if(chunk.packed && typeof DecompressionStream!=='undefined' && attempt<2){
+          if(fromRepository && repositoryAvailable && attempt===0){
+            bytes=await fetchBytes(repository+chunk.hash,false,{timeout:30000,referrerPolicy:'no-referrer'});
+          }else if(chunk.packed && typeof DecompressionStream!=='undefined' && attempt<2){
             const packed=await fetchBytes('./packed/'+chunk.packed,true);
-            bytes=unshuffle(packed);
+            const mid=Math.ceil(packed.length/2);bytes=new Uint8Array(packed.length);
+            for(let i=0;i<mid;i++){bytes[2*i]=packed[i];if(i+mid<packed.length)bytes[2*i+1]=packed[mid+i];}
           }else bytes=await fetchBytes(path,false);
-        }}catch(error){if(attempt===2)throw error;bytes=null;continue;}
-        if(await valid(chunk,bytes))break;
-        bytes=null;await cache?.delete(url);
+        }}catch(error){
+          if(fromRepository && attempt===0)repositoryAvailable=false;
+          if(attempt===2)throw error;bytes=null;continue;
+        }
+        if(bytes.length===chunk.offsets[1]-chunk.offsets[0] && await sha256(bytes)===chunk.hash)break;
+        bytes=null;stored=null;await cache?.delete(url).catch(()=>{});
       }
       if(!bytes)throw Error('模型校验失败，请重试。');
-      record(chunk,bytes);
+      buffer.set(bytes,chunk.offsets[0]);done+=bytes.length;
+      progress('正在准备 '+name.toUpperCase()+' 模型 '+Math.round(done/manifest.size*100)+'%');
       if(cache && !stored)await cache.put(url,new Response(bytes)).catch(()=>{});
     }
   }
-  async function weights(){
-    if(manifest.bundle && typeof DecompressionStream!=='undefined'){
-      const keys=new Set((await cache?.keys().catch(()=>[])??[]).map(key=>key.url));
-      if(!manifest.chunks.some(chunk=>keys.has(cacheURL(chunk)))){
-        try{
-          await streamModel(manifest,async(chunk,bytes)=>{
-            if(!await valid(chunk,bytes))throw Error('模型分块校验失败');
-            record(chunk,bytes);
-            await cache?.put(cacheURL(chunk),new Response(bytes)).catch(()=>{});
-          });
-          return;
-        }catch{ /* Resume at the first unverified chunk using the individual files. */ }
-      }
-    }
-    await Promise.all(Array.from({length:Math.min(8,manifest.chunks.length)},next));
-  }
-  await Promise.all([prepareWasm(),weights()]);
+  const local=Array.from({length:Math.min(useRepository?6:8,manifest.chunks.length)},()=>next());
+  const remote=useRepository?Array.from({length:6},()=>next(true)):[];
+  await Promise.all([prepareWasm(),...local,...remote]);
   progress('正在初始化主体识别…');
   return ort.InferenceSession.create(buffer,{executionProviders:['wasm'],graphOptimizationLevel:'all',logSeverityLevel:3});
 }
