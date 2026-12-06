@@ -34,6 +34,10 @@ async function fetchBytes(path,compressed,{timeout=45000,range}={}){
     }
     clearTimeout(timer);
     const packet=new Blob(parts);
+    if(compressed && typeof DecompressionStream==='undefined'){
+      const {gunzipSync}=await import('fflate');
+      return gunzipSync(new Uint8Array(await packet.arrayBuffer()));
+    }
     const bytes=compressed?await new Response(packet.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer():await packet.arrayBuffer();
     return new Uint8Array(bytes);
   }finally{clearTimeout(timer);}
@@ -67,7 +71,15 @@ async function loadModel(name,progress){
   const cache=typeof caches==='undefined'?null:await caches.open('figclear-models-v2').catch(()=>null);
   let cursor=0,done=0;
   const external=publicSite && manifest.chunks.length>1;
+  const compact=manifest.encoding==='gzip';
   async function download(source,chunk){
+    if(compact){
+      const path='compact/'+chunk.packed;
+      const url=source==='repository'
+        ? 'https://raw.githubusercontent.com/wu-make/upload-fit/main/public/cutout/'+path
+        : './'+path;
+      return fetchBytes(url,true,{timeout:source==='repository'?25000:45000});
+    }
     const path='./models/'+chunk.hash;
     if(source==='repository')return fetchBytes(repository+'models/'+chunk.hash,false,{timeout:25000});
     if(source==='upstream'){
@@ -122,11 +134,19 @@ async function loadModel(name,progress){
         }
       }
     }
-    const lanes=external?(name==='isnet'?['upstream','repository','site','upstream','repository','site']:['upstream','repository','site','site']):Array(Math.min(6,pending.length)).fill('site');
+    const publicSources=compact
+      ? ['site','repository','site','repository','site','repository']
+      : ['upstream','repository','site','site'];
+    const lanes=external?publicSources:Array(Math.min(6,pending.length)).fill('site');
     await Promise.all(lanes.map(lane));
     // A network change can reset every in-flight fetch together. Keep successes,
     // wait for connectivity to settle, then retry only outstanding chunks.
-    const recovery=external?['site','repository','upstream','original']:['site','original'];
+    const recovery=['site'];
+    if(external)recovery.push('repository');
+    if(!compact){
+      if(external)recovery.push('upstream');
+      recovery.push('original');
+    }
     for(let pass=0;pending.length && pass<2;pass++){
       progress('连接中断，正在续传 '+name.toUpperCase()+' 剩余 '+pending.length+' 个分块…');
       await new Promise(resolve=>setTimeout(resolve,1000*(pass+1)));

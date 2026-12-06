@@ -2,7 +2,7 @@
 // the upstream chunk hashes, so the decoded tensors are identical to FigClear's.
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { createHash } from "node:crypto";
-import { gzipSync } from "node:zlib";
+import { gzipSync, gunzipSync } from "node:zlib";
 import { build } from "esbuild";
 const base = "public/cutout/";
 const packed = base + "packed/";
@@ -22,8 +22,19 @@ async function pack(bytes, shuffle) {
   await writeFile(packed + filename, compressed);
   return filename;
 }
-const models = {};
-for (const name of ["isnet", "modnet", "ultraface"]) {
+const compact = JSON.parse(await readFile(base + "compact/manifest.json", "utf8"));
+let offset = 0;
+for (const chunk of compact.chunks) {
+  const packedBytes = await readFile(base + "compact/" + chunk.packed);
+  const raw = gunzipSync(packedBytes);
+  if (hash(packedBytes) + ".bin" !== chunk.packed || hash(raw) !== chunk.hash ||
+      chunk.offsets[0] !== offset || chunk.offsets[1] !== offset + raw.length)
+    throw Error("Invalid compact IS-Net chunk: " + chunk.hash);
+  offset += raw.length;
+}
+if (offset !== compact.size) throw Error("Incomplete compact IS-Net model");
+const models = { isnet: compact };
+for (const name of ["modnet", "ultraface"]) {
   const manifest = JSON.parse(
     await readFile(base + "models/" + name + ".json", "utf8"),
   );

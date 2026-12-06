@@ -2,3 +2,4 @@ public/cutout/models/* -text
 public/cutout/models/*.json text eol=lf
 public/cutout/models/*.txt text eol=lf
 *.wasm binary
+public/cutout/compact/*.bin binary
