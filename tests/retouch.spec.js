@@ -60,11 +60,24 @@ test("修整后预览、单独下载和重新打包使用同一份透明图片",
   await expect(page.locator("#retouch")).not.toBeVisible();
   const png = await download(page, ".action");
   expect(png.length).toBeLessThan(2000000);
+  const savedAlpha = await page.evaluate(async encoded => {
+    const image = new Image();
+    image.src = "data:image/png;base64," + encoded;
+    await image.decode();
+    const output = document.createElement("canvas");
+    output.width = image.width;
+    output.height = image.height;
+    const ctx = output.getContext("2d");
+    ctx.drawImage(image, 0, 0);
+    return [42, 210].map(x => ctx.getImageData(x, 140, 1, 1).data[3]);
+  }, png.toString("base64"));
+  expect(savedAlpha).toEqual([255, 0]);
   const newZip = unzipSync(await download(page, "#zip"));
   const [name] = Object.keys(oldZip);
   expect(Buffer.from(oldZip[name]).equals(png)).toBe(false);
   expect(Buffer.from(newZip[name]).equals(png)).toBe(true);
   await edit.click();
+  await expect(canvas).toBeVisible();
   expect(await alpha(0.1)).toBe(255);
   expect(await alpha(0.5)).toBe(0);
   await page.locator("#discard").click();
