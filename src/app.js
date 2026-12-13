@@ -25,9 +25,13 @@ function setBusy(busy) {
   controller = busy ? new AbortController() : null;
 }
 $("cancel-job").onclick = () => controller?.abort();
-function resetOutput() {
+function invalidateArchive() {
   if (archiveURL) URL.revokeObjectURL(archiveURL);
   archiveURL = null;
+}
+function resetOutput() {
+  invalidateArchive();
+  if ($("retouch").open) $("retouch").close();
   for (const item of results) URL.revokeObjectURL(item.url);
   results = [];
   $("results").hidden = true;
@@ -284,6 +288,7 @@ $("work").onsubmit = async (e) => {
             used,
           ),
           blob,
+          source: rule.format === "png" ? groups[i][j] : null,
           mb: rule.mb,
         });
       }
@@ -310,7 +315,37 @@ $("work").onsubmit = async (e) => {
       a.href = item.url;
       a.download = item.name;
       a.textContent = "下载";
-      row.append(label, view, a);
+      if (item.source) {
+        const thumb = document.createElement("img");
+        thumb.className = "thumb";
+        thumb.loading = "lazy";
+        thumb.src = item.url;
+        thumb.alt = "";
+        const edit = button("修整边缘", async () => {
+          if (working || $("retouch").open) return;
+          edit.disabled = true;
+          try {
+            const { retouch } = await import("./retouch.js");
+            if (!results.includes(item) || working || $("retouch").open) return;
+            await retouch(item, blob => {
+              if (!results.includes(item)) return;
+              const url = URL.createObjectURL(blob);
+              invalidateArchive();
+              URL.revokeObjectURL(item.url);
+              item.blob = blob;
+              item.url = thumb.src = view.href = a.href = url;
+              label.textContent = item.name + " · " + blob.size.toLocaleString() + " B / " + item.mb + " MB";
+              status("已更新 " + item.name + "，可单独下载或重新打包。");
+            }, () => results.includes(item) && !working);
+          } catch (error) {
+            status("无法打开修整工具。" + error.message);
+          } finally {
+            edit.disabled = false;
+          }
+        });
+        row.append(thumb, label, edit);
+      } else row.append(label);
+      row.append(view, a);
       $("outputs").append(row);
     }
     $("results").hidden = false;

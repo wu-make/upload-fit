@@ -20,7 +20,7 @@ export function validate(value) {
       !string(s.name, 40) ||
       !["pdf", "jpg", "png", "original"].includes(s.format) ||
       (s.format === "png" &&
-        !["smart", "portrait", "photo", "diagram"].includes(
+        !["smart", "portrait", "group", "photo", "multi", "detail", "diagram"].includes(
           s.background ?? "smart",
         )) ||
       !Number.isFinite(s.mb) ||

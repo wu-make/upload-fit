@@ -298,3 +298,49 @@ main {
 }
 .cutout-settings:not([hidden]){display:grid;gap:5px;margin:0 0 14px;font-weight:600}
 .cutout-settings small{font-weight:normal}
+#retouch {
+  width: min(820px, 96vw);
+  max-height: 96dvh;
+  border: 1px solid #c3cfbd;
+  border-radius: 16px;
+  padding: clamp(10px, 2vw, 20px);
+  color: inherit;
+}
+#retouch::backdrop { background: #10281999; }
+#retouch .tools {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 10px 0;
+}
+#retouch .tools button { flex: auto; padding: 7px 5px; }
+#retouch [aria-pressed="true"] { color: white; background: #214c35; }
+#retouch label { display: flex; align-items: center; flex: 1; gap: 6px; white-space: nowrap; }
+#brush { min-width: 70px; padding: 0; accent-color: #214c35; }
+#retouch select { width: auto; font-size: 14px; }
+#edit-message { font-size: 13px; margin: 8px 0; }
+.canvas-frame {
+  height: clamp(190px, 50dvh, 560px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  background: #edf0eb;
+  border-radius: 8px;
+}
+#retouch-canvas {
+  display: block;
+  margin: auto;
+  cursor: crosshair;
+  touch-action: none;
+  background: repeating-conic-gradient(#ddd 0 25%, white 0 50%) 0 / 18px 18px;
+}
+#retouch-canvas[data-bg="dark"] { background: #20252b; }
+#retouch-canvas[data-bg="light"] { background: white; }
+#retouch-canvas.inspect { touch-action: pan-x pan-y; cursor: grab; }
+#outputs .thumb { width: 48px; height: 48px; object-fit: contain; background: #e5eae2; border-radius: 6px; }
+@media (max-width: 520px) {
+  #outputs .row:has(.thumb) span { flex-basis: calc(100% - 66px); }
+  #retouch .tools label { flex-basis: 100%; }
+  #retouch select { flex: 1; }
+}

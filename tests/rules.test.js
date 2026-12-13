@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { refineEdges } from "../public/cutout/refine.js";
+import { segment } from "../public/cutout/segment.js";
 import {
   initial,
   validate,
@@ -40,4 +42,31 @@ test("重名、保留设备名和路径字符", () => {
   assert.equal(outputName("李明", "申请", "pdf", used), "李明_申请_02.pdf");
   assert.equal(outputName("", "CON", "jpg", used), "_CON.jpg");
   assert.equal(outputName("", "a/b", "jpg", used), "a_b.jpg");
+});
+
+test("边缘校正只调整颜色可信的过渡像素，保护已有透明度", () => {
+  const w = 21, h = 17;
+  const data = new Uint8ClampedArray(w * h * 4);
+  const alpha = new Uint8Array(w * h);
+  for (let p = 0; p < w * h; p++) {
+    const x = p % w;
+    const value = x < 10 ? 0 : x === 10 ? 200 : 255;
+    data.set([value, value, value, 255], p * 4);
+    alpha[p] = x < 10 ? 0 : x === 10 ? 128 : 255;
+  }
+  data[4 * 10 + 3] = 128;
+  const refined = refineEdges(data, alpha, w, h);
+  assert.equal(refined[10], 128);
+  assert.ok(refined[8 * w + 10] > 128);
+  for (let p = 0; p < alpha.length; p++)
+    if (alpha[p] !== 128) assert.equal(refined[p], alpha[p]);
+});
+
+test("透明空图不生成空白成品，已有透明边框的图保留原像素", async () => {
+  const image = {width: 3, height: 3, data: new Uint8ClampedArray(36)};
+  await assert.rejects(segment(image, "smart"), /完全透明/);
+  image.data[19] = 153;
+  const before = image.data.slice();
+  await segment(image, "smart");
+  assert.deepEqual(image.data, before);
 });

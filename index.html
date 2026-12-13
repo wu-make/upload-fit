@@ -92,6 +92,37 @@
         <div id="outputs"></div>
       </section>
     </main>
+    <dialog id="retouch" aria-labelledby="retouch-title">
+      <div class="section-head">
+        <h2 id="retouch-title">修整边缘</h2>
+        <button type="button" id="discard">取消</button>
+      </div>
+      <div class="tools">
+        <button id="restore" aria-pressed="true">恢复</button>
+        <button id="erase" aria-pressed="false">擦除</button>
+        <button id="undo" disabled>撤销</button>
+        <button id="redo" disabled>重做</button>
+        <button id="compare" aria-pressed="false">看原图</button>
+      </div>
+      <div class="canvas-frame">
+        <canvas id="retouch-canvas" aria-label="在照片上涂抹以恢复或擦除"></canvas>
+      </div>
+      <div class="tools">
+        <label>笔刷<input type="range" id="brush" min="2" max="80" value="24"></label>
+        <select aria-label="画布缩放" id="zoom">
+          <option value="1">适应窗口</option>
+          <option value="2">放大 2 倍</option>
+          <option value="4">放大 4 倍</option>
+        </select>
+        <select aria-label="预览底色" id="matte">
+          <option value="grid">棋盘格</option>
+          <option value="dark">深色底</option>
+          <option value="light">白色底</option>
+        </select>
+      </div>
+      <p id="edit-message" role="status"></p>
+      <button class="primary" id="apply-edit">保存到下载结果</button>
+    </dialog>
     <template id="slot"
       ><article>
         <div class="slot-head">
@@ -125,8 +156,16 @@
           /></label>
         </div>
         <label class="cutout-settings" hidden>背景识别方式
-          <select class="background"><option value="smart">自动判断</option><option value="portrait">人像 / 证件照</option><option value="photo">物体 / 商品照</option><option value="diagram">纯色背景 / 图表</option></select>
-          <small>纯色背景即用。首次处理照片会下载本地模型；抠图最长边 2048 像素。导出前请检查主体边缘。</small>
+          <select class="background">
+            <option value="smart">自动判断</option>
+            <option value="portrait">人像 / 证件照</option>
+            <option value="group">合照 / 保留多人</option>
+            <option value="photo">物体 / 商品照</option>
+            <option value="multi">多个物体 / 多只宠物</option>
+            <option value="detail">物体细节 / 细杆与轮辐</option>
+            <option value="diagram">纯色背景 / 图表</option>
+          </select>
+          <small>自动模式优先保留一个主体。合照或多只宠物请选对应模式。首次处理照片会下载模型，最长边 2048 像素。</small>
         </label>
         <label class="drop"
           ><span aria-hidden="true">↑</span><strong>选择文件或拖到这里</strong
