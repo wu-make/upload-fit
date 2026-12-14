@@ -113,6 +113,9 @@ async function loadModel(name,progress){
         ? 'https://raw.githubusercontent.com/wu-make/upload-fit/main/public/cutout/'+path
         : './'+path;
       const direct=()=>fetchBytes(url,true,{timeout:source==='repository'?25000:45000});
+      // The startup worker only prefetches point models. Box selection uses
+      // the same immutable CDN, then retries missing chunks on Pages/GitHub.
+      if(source==='mirror' && name==='isnet')return fromMirrors(path,true);
       return source==='mirror' ? pointAsset(path,true,direct) : direct();
     }
     const path='./models/'+chunk.hash;
@@ -175,8 +178,9 @@ async function loadModel(name,progress){
       : ['upstream','repository','site','site'];
     // The raw GitHub source remains a recovery route for point models.
     const pointModel=name==='encoder'||name==='decoder';
-    const mirror=publicSite&&pointMode&&(pointModel||name==='ultraface');
-    const lanes=external&&!pointModel?publicSources:Array(Math.min(6,pending.length)).fill(mirror?'mirror':'site');
+    const boxModel=publicSite&&pointMode&&compact&&name==='isnet';
+    const mirror=boxModel||(publicSite&&pointMode&&(pointModel||name==='ultraface'));
+    const lanes=external&&!pointModel&&!boxModel?publicSources:Array(Math.min(6,pending.length)).fill(mirror?'mirror':'site');
     await Promise.all(lanes.map(lane));
     // A network change can reset every in-flight fetch together. Keep successes,
     // wait for connectivity to settle, then retry only outstanding chunks.

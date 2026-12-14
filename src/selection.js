@@ -171,6 +171,9 @@ export async function pickSubjects(file, previous, commit, current, initialMode 
       }
       progress = data.progress;
       controls();
+      // A prewarmed box worker can accept the rectangle before the weights
+      // arrive. Its download messages have no selection version yet.
+      if (isBox() && busy && !mask && points.length) message.textContent = progress;
     } else if (data.ready) {
       ready = true;
       controls();
