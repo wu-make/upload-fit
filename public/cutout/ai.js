@@ -137,7 +137,10 @@ async function loadModel(name,progress){
     const publicSources=compact
       ? ['site','repository','site','repository','site','repository']
       : ['upstream','repository','site','site'];
-    const lanes=external?publicSources:Array(Math.min(6,pending.length)).fill('site');
+    // On mobile WebKit the cross-origin mirror can stall even after all
+    // same-origin blocks finish. Use it only for recovery on the point models.
+    const pointModel=name==='encoder'||name==='decoder';
+    const lanes=external&&!pointModel?publicSources:Array(Math.min(6,pending.length)).fill('site');
     await Promise.all(lanes.map(lane));
     // A network change can reset every in-flight fetch together. Keep successes,
     // wait for connectivity to settle, then retry only outstanding chunks.

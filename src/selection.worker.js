@@ -5,9 +5,14 @@ let model, state, source;
 self.onmessage = async ({ data }) => {
   const { version } = data;
   try {
+    if (data.release) {
+      for (const tensor of Object.values(state.features)) tensor.dispose();
+      state = source = null;
+      return;
+    }
     if (data.image) {
       source = data.image;
-      model = await import(/* @vite-ignore */ data.assets + cutoutPath);
+      model ??= await import(/* @vite-ignore */ data.assets + cutoutPath);
       state = await model.prepareSelection(source, progress => self.postMessage({ progress }));
       self.postMessage({ ready: true });
       return;

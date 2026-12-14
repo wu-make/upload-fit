@@ -2,6 +2,15 @@ import { photo, releaseIdle } from "./process.js";
 
 const el = id => document.getElementById(id);
 const dialog = el("subjects");
+let idleWorker, expiry;
+
+function releaseModel() {
+  clearTimeout(expiry);
+  idleWorker?.terminate();
+  idleWorker = null;
+}
+window.addEventListener("pagehide", releaseModel);
+window.addEventListener("cutout-model-change", releaseModel);
 
 export async function pickSubjects(file, previous, commit, current) {
   const original = await photo(file, 2048);
@@ -16,7 +25,10 @@ export async function pickSubjects(file, previous, commit, current) {
   const mode = el("pick-mode");
   mode.value = previous?.mode ?? "auto";
   const message = el("pick-status");
-  const worker = new Worker(new URL("./selection.worker.js", import.meta.url), { type: "module" });
+  const worker = idleWorker || new Worker(new URL("./selection.worker.js", import.meta.url), { type: "module" });
+  clearTimeout(expiry);
+  idleWorker = null;
+  let confirmed = false;
   const listeners = new AbortController();
   function on(target, type, fn) {
     target.addEventListener(type, fn, { signal: listeners.signal });
@@ -157,12 +169,24 @@ export async function pickSubjects(file, previous, commit, current) {
     update([...points, { x, y, keep, variant: 0 }]);
   });
   on(el("pick-save"), "click", () => {
-    if (mask && current()) commit({ points, mask, mode: mode.value });
+    if (mask && current()) {
+      confirmed = true;
+      commit({ points, mask, mode: mode.value });
+    }
     dialog.close();
   });
   on(dialog, "close", () => {
     listeners.abort();
-    worker.terminate();
+    if (confirmed && !busy) {
+      // Keep only initialized model sessions, never the last photo or its features.
+      worker.onmessage = worker.onerror = null;
+      worker.postMessage({ release: true });
+      releaseModel();
+      idleWorker = worker;
+      expiry = setTimeout(releaseModel, 90000);
+    } else {
+      worker.terminate();
+    }
     marks.replaceChildren();
     source.width = source.height = preview.width = preview.height = 1;
   });

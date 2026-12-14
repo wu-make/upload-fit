@@ -135,6 +135,7 @@ export async function runJob(job, progress, signal) {
   if (signal.aborted) throw Error("已取消。");
   const mode =
     job.rule?.format === "png" ? (job.rule.background ?? "smart") : null;
+  if (mode && mode !== "select") window.dispatchEvent(new Event("cutout-model-change"));
   const reusable = mode && idleCutout?.mode === mode ? idleCutout.worker : null;
   if (reusable) {
     clearTimeout(idleTimer);
@@ -186,7 +187,7 @@ export async function runJob(job, progress, signal) {
       });
     });
   } finally {
-    if (mode && successful && !signal.aborted) {
+    if (mode && mode !== "select" && successful && !signal.aborted) {
       worker.onmessage = worker.onerror = worker.onmessageerror = null;
       releaseIdle();
       idleCutout = { mode, worker };

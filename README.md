@@ -30,7 +30,7 @@
 3. 点「看透明底」检查结果。点中外套却想保留整个人，可用「换个范围」切换最后一个保留点的候选区域。头发毛边试「人像发丝」，车架、宠物或商品只选中一小块时试「完整物体」。相互遮挡的人优先用「智能定位」。
 4. 点「确认选择」后，回到清单点「整理并检查文件」。一次选入多张图片时，逐张点文件名旁的「点选主体」。下载前还可以用「修整边缘」刷回误删区域，或擦掉残留。
 
-点选使用 [SlimSAM](https://huggingface.co/Xenova/slimsam-77-uniform/tree/5850ab45f587c112167512ffef949107115e26a0) 和人脸检测，初次约需 11 MB 模型及 3.7 MB 运行库。同一窗口内只分析一次原图，后续点击复用图像特征。人像发丝和完整物体会按需加载对应模型。选择坐标和照片留在本机，分享链接只记录处理规则。关闭点选窗口会释放该图的模型会话，重新打开时需要重新分析。反光、遮挡或颜色相近的相邻主体可能需要补点和修整。
+点选使用 [SlimSAM](https://huggingface.co/Xenova/slimsam-77-uniform/tree/5850ab45f587c112167512ffef949107115e26a0) 和人脸检测，初次约需 11 MB 模型及 3.7 MB 运行库。同一窗口内只分析一次原图，后续点击复用图像特征。确认后清除本次分析的图像特征，模型会话最多空闲保留 90 秒，方便继续选下一张。人像发丝和完整物体会按需加载对应模型。选择坐标和照片留在本机，分享链接只记录处理规则。反光、遮挡或颜色相近的相邻主体可能需要补点和修整。
 
 **Point-and-click background removal** · Tap to select multiple people, pets or objects. Add negative points to exclude unwanted areas, check the transparent preview and save the result as a PNG or a ZIP of multiple cutouts.
 
