@@ -7,4 +7,5 @@ public/pdf-assets/
 public/isolate.js
 public/cutout/packed/
 public/cutout/inference-*.mjs
+public/cutout/selection.worker-*.mjs
 src/generated/

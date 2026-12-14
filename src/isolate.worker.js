@@ -2,6 +2,36 @@ import { fromMirrors } from "../public/cutout/transport.js";
 
 /* Pages cannot set isolation headers itself. Forward only the app shell and
  * its workers. Keep image data out of the service worker. */
+// Limit early script requests to these two same-origin, build-defined files.
+const scripts = new Map();
+async function fetchScript(url) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 9000);
+  try {
+    const response = await fetch(url, { signal: controller.signal });
+    if (!response.ok || response.redirected) return null;
+    // Only reuse a complete script. Interrupted downloads fall through to
+    // the browser's normal request instead of poisoning subsequent workers.
+    return new Response(await response.arrayBuffer(), { headers: response.headers });
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function loadScripts() {
+  return Promise.all([POINT_WORKER, "vendor/ort-wasm-simd-threaded.mjs"].map(name => {
+    const url = new URL("cutout/" + name, self.registration.scope).href;
+    if (!scripts.has(url)) {
+      const download = fetchScript(url);
+      scripts.set(url, download);
+      setTimeout(() => scripts.delete(url), 30000);
+    }
+    return scripts.get(url);
+  }));
+}
+
 self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
 self.addEventListener("fetch", event => {
   const { request } = event;
@@ -9,9 +39,11 @@ self.addEventListener("fetch", event => {
   if (request.method !== "GET" || !request.url.startsWith(root)) return;
   const path = request.url.slice(root.length).split(/[?#]/, 1)[0];
   const app = request.mode === "navigate" && (path === "" || path === "index.html");
-  if (!app && request.destination !== "worker") return;
+  const early = scripts.get(request.url);
+  if (!app && request.destination !== "worker" &&
+      !(request.destination === "script" && early)) return;
   event.respondWith((async () => {
-    const response = await fetch(request);
+    const response = (await early)?.clone() ?? await fetch(request);
     if (!response.ok || response.redirected) return response;
     const headers = new Headers(response.headers);
     headers.set("Cross-Origin-Embedder-Policy", "require-corp");
@@ -52,6 +84,7 @@ async function prime(path, cachePath) {
 self.addEventListener("message", event => {
   if (event.data !== "point-start" || !event.source?.url.startsWith(self.registration.scope) ||
       !event.ports[0] || !self.DecompressionStream) return;
+  event.waitUntil(loadScripts());
   const port = event.ports[0];
   const now = Date.now();
   for (const [path, key] of POINT_ASSETS) {

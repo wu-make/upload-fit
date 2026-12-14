@@ -1,3 +1,4 @@
+import { selectionPath } from "./generated/cutout-path.js";
 import { photo, releaseIdle } from "./process.js";
 
 const el = id => document.getElementById(id);
@@ -13,7 +14,7 @@ window.addEventListener("pagehide", releaseModel);
 window.addEventListener("cutout-model-change", releaseModel);
 
 function newWorker() {
-  const worker = new Worker(new URL("./selection.worker.js", import.meta.url), { type: "module" });
+  const worker = new Worker(new URL("cutout/" + selectionPath, document.baseURI), { type: "module" });
   const connection = window.uploadFitDownloads;
   if (connection) {
     delete window.uploadFitDownloads;
@@ -26,7 +27,7 @@ export function warmSelection() {
   if (idleWorker || dialog.open || navigator.connection?.saveData) return;
   idleWorker = newWorker();
   idleWorker.onerror = releaseModel;
-  idleWorker.postMessage({ warm: true, assets: new URL("cutout/", document.baseURI).href });
+  idleWorker.postMessage({ warm: true });
   expiry = setTimeout(releaseModel, 90000);
 }
 
@@ -213,5 +214,5 @@ export async function pickSubjects(file, previous, commit, current) {
   controls();
   dialog.showModal();
   fit();
-  worker.postMessage({ image: pixels, assets: new URL("cutout/", document.baseURI).href }, [pixels.data.buffer]);
+  worker.postMessage({ image: pixels }, [pixels.data.buffer]);
 }

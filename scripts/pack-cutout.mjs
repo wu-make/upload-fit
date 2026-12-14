@@ -58,6 +58,28 @@ for (const name of ["modnet", "ultraface"]) {
 }
 const wasm = await readFile(base + "vendor/ort-wasm-simd-threaded.wasm");
 const binary = { packed: await pack(wasm, false), hash: hash(wasm) };
+const shared = {
+  bundle: true,
+  format: "esm",
+  platform: "browser",
+  target: "es2022",
+  write: false,
+  minify: true,
+  define: {
+    UPLOADFIT_MODEL_INDEX: JSON.stringify(models),
+    UPLOADFIT_WASM: JSON.stringify(binary),
+  },
+};
+// Keep the point worker next to its assets so all import.meta.url paths
+// resolve identically on a project subpath and a self-hosted deployment.
+const point = await build({
+  ...shared,
+  entryPoints: ["src/selection.worker.js"],
+  external: ["./vendor/ort-wasm-simd-threaded.mjs"],
+});
+const script = point.outputFiles[0].contents;
+const selectionPath = "selection.worker-" + hash(script).slice(0, 16) + ".mjs";
+await writeFile(base + selectionPath, script);
 // Only these fixed, public assets may be primed across the isolation reload.
 const prime = [
   ["vendor/ort-" + binary.hash.slice(0,16) + ".bin", "packed/" + binary.packed],
@@ -72,26 +94,18 @@ await build({
   format: "iife",
   target: "es2022",
   minify: true,
-  define: { PRIME_WORKER: "true", POINT_ASSETS: JSON.stringify(prime), "import.meta.url": "self.location.href" },
+  define: { POINT_WORKER: JSON.stringify(selectionPath), PRIME_WORKER: "true", POINT_ASSETS: JSON.stringify(prime), "import.meta.url": "self.location.href" },
 });
 const bundle = await build({
+  ...shared,
   entryPoints: [base + "segment.js"],
-  bundle: true,
-  format: "esm",
-  platform: "browser",
-  target: "es2022",
-  write: false,
-  minify: true,
   external: ["./vendor/ort.wasm.min.mjs"],
-  define: {
-    UPLOADFIT_MODEL_INDEX: JSON.stringify(models),
-    UPLOADFIT_WASM: JSON.stringify(binary),
-  },
 });
 const code = bundle.outputFiles[0].contents;
 const filename = "inference-" + hash(code).slice(0, 16) + ".mjs";
 await writeFile(base + filename, code);
 await writeFile(
   "src/generated/cutout-path.js",
+  "export const selectionPath = " + JSON.stringify(selectionPath) + ";\n" +
   "export default " + JSON.stringify(filename) + ";\n",
 );

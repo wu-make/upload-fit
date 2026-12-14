@@ -1,12 +1,15 @@
-import cutoutPath from "./generated/cutout-path.js";
+import { attachDownloads, prepareSelection, warmSelection, selectionAlpha } from "../public/cutout/segment.js";
 
-let model, state, source, connection;
+// Load the runtime factory while reading weights. The ONNX adapter and
+// inference code already travel together in this dedicated worker.
+import("./vendor/ort-wasm-simd-threaded.mjs").catch(() => {});
+let state, source;
 
 self.onmessage = async ({ data }) => {
   const { version } = data;
   try {
     if (data.connection) {
-      connection = data.connection;
+      attachDownloads(data.connection);
       return;
     }
     if (data.release) {
@@ -14,28 +17,17 @@ self.onmessage = async ({ data }) => {
       state = source = null;
       return;
     }
-    if ((data.warm || data.image) && !model) {
-      // Start the runtime modules alongside the model adapter. Otherwise
-      // each import waits for another round trip to the static host.
-      for (const file of ["ort.wasm.min.mjs", "ort-wasm-simd-threaded.mjs"])
-        import(/* @vite-ignore */ data.assets + "vendor/" + file).catch(() => {});
-      model = await import(/* @vite-ignore */ data.assets + cutoutPath);
-      if (connection) {
-        model.attachDownloads(connection);
-        connection = null;
-      }
-    }
     if (data.warm) {
-      await model.warmSelection(progress => self.postMessage({ progress }));
+      await warmSelection(progress => self.postMessage({ progress }));
       return;
     }
     if (data.image) {
       source = data.image;
-      state = await model.prepareSelection(source, progress => self.postMessage({ progress }));
+      state = await prepareSelection(source, progress => self.postMessage({ progress }));
       self.postMessage({ ready: true });
       return;
     }
-    const { alpha, alternatives } = await model.selectionAlpha(
+    const { alpha, alternatives } = await selectionAlpha(
       state, source, data.points, data.mode,
       progress => self.postMessage({ progress, version }),
     );
