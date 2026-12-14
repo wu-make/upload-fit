@@ -1,4 +1,3 @@
-import { startup } from "./isolation.js";
 import { pickSubjects, warmSelection } from "./selection.js";
 import {
   initial,
@@ -9,6 +8,7 @@ import {
 } from "./rules.js";
 import { accepts, isPdf, runJob } from "./process.js";
 
+const startup = window.uploadFitStartup ?? Promise.resolve();
 const $ = (id) => document.getElementById(id);
 const picks = new WeakMap(),
   selections = new WeakMap(),

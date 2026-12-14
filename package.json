@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build --base=./",
-    "test": "node --test tests/rules.test.js",
+    "test": "node --test tests/rules.test.js tests/startup.test.js",
     "test:browser": "playwright test",
     "predev": "node scripts/assets.mjs",
     "prebuild": "node scripts/assets.mjs",

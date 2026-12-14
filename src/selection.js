@@ -13,7 +13,13 @@ window.addEventListener("pagehide", releaseModel);
 window.addEventListener("cutout-model-change", releaseModel);
 
 function newWorker() {
-  return new Worker(new URL("./selection.worker.js", import.meta.url), { type: "module" });
+  const worker = new Worker(new URL("./selection.worker.js", import.meta.url), { type: "module" });
+  const connection = window.uploadFitDownloads;
+  if (connection) {
+    delete window.uploadFitDownloads;
+    worker.postMessage({ connection }, [connection]);
+  }
+  return worker;
 }
 
 export function warmSelection() {

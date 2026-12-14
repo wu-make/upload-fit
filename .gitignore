@@ -4,6 +4,7 @@ test-results/
 playwright-report/
 
 public/pdf-assets/
+public/isolate.js
 public/cutout/packed/
 public/cutout/inference-*.mjs
 src/generated/

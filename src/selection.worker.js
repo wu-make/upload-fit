@@ -1,10 +1,14 @@
 import cutoutPath from "./generated/cutout-path.js";
 
-let model, state, source;
+let model, state, source, connection;
 
 self.onmessage = async ({ data }) => {
   const { version } = data;
   try {
+    if (data.connection) {
+      connection = data.connection;
+      return;
+    }
     if (data.release) {
       for (const tensor of Object.values(state.features)) tensor.dispose();
       state = source = null;
@@ -16,6 +20,10 @@ self.onmessage = async ({ data }) => {
       for (const file of ["ort.wasm.min.mjs", "ort-wasm-simd-threaded.mjs"])
         import(/* @vite-ignore */ data.assets + "vendor/" + file).catch(() => {});
       model = await import(/* @vite-ignore */ data.assets + cutoutPath);
+      if (connection) {
+        model.attachDownloads(connection);
+        connection = null;
+      }
     }
     if (data.warm) {
       await model.warmSelection(progress => self.postMessage({ progress }));

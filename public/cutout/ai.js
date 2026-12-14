@@ -2,6 +2,7 @@
 import * as ort from './vendor/ort.wasm.min.mjs';
 import {mainSubjectMask} from './subject-mask.js';
 import {prepareInput,resizeSubjectAlpha} from './sampling.js';
+import { fetchBytes, fromMirrors } from "./transport.js";
 ort.env.wasm.wasmPaths=new URL('./vendor/',import.meta.url).href;
 ort.env.wasm.numThreads=1; // Works without SharedArrayBuffer / isolation headers.
 const sessions=new Map(),masks=new WeakMap(),portraitMasks=new WeakMap(),faceCache=new WeakMap();
@@ -13,10 +14,6 @@ async function sha256(bytes){
   const digest=await crypto.subtle.digest('SHA-256',bytes);
   return Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
 }
-// A slow connection to Pages can dominate a cold point selection. Only fetch
-// immutable project assets here. The caller checks the decoded SHA-256 before
-// using or caching any bytes. Self-hosted deployments stay entirely local.
-const pointMirror = 'https://fastly.jsdelivr.net/gh/wu-make/upload-fit@c39321f/public/cutout/';
 let pointMode = false;
 export function configureSelection() {
   if (pointMode) return;
@@ -25,75 +22,61 @@ export function configureSelection() {
     ort.env.wasm.numThreads = Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1));
 }
 
+// A newly installed Pages worker can start these downloads while the
+// document reloads. If the channel closes, use the normal download path.
+let pending;
+export function attachDownloads(port) {
+  const requests = new Map();
+  port.onmessage = ({data}) => {
+    const request = requests.get(data.path);
+    if (data.downloading) request?.watch();
+    else request?.finish(data.bytes);
+  };
+  pending = path => new Promise(resolve => {
+    let timer;
+    function finish(bytes) {
+      clearTimeout(timer);
+      requests.delete(path);
+      resolve(bytes);
+    }
+    function watch() {
+      clearTimeout(timer);
+      timer = setTimeout(() => finish(null), 4500);
+    }
+    requests.set(path, { watch, finish });
+    watch();
+    port.postMessage(path);
+  });
+  setTimeout(() => {
+    pending = null;
+    port.close();
+    for (const request of requests.values()) request.finish(null);
+  }, 60000);
+}
+
 async function pointAsset(path, compressed, fallback) {
   if (!publicSite || !pointMode) return fallback();
-  const backup = pointMirror.replace('fastly.', 'cdn.');
-  // A mobile connection may queue some requests behind the first six. Give
-  // slow transfers a chance to finish instead of discarding partial data.
-  if (navigator.connection?.saveData) {
-    try { return await fetchBytes(pointMirror + path, compressed, {timeout: 12000}); }
-    catch { return fallback(); }
-  }
-  const primary = new AbortController(), secondary = new AbortController();
-  let timer, startBackup;
-  const waiting = new Promise(resolve => { startBackup = resolve; });
-  function watch() {
-    clearTimeout(timer);
-    timer = setTimeout(startBackup, 2400);
-  }
-  watch();
   try {
-    const first = fetchBytes(pointMirror + path, compressed, {
-      timeout: 15000, controller: primary, onChunk: watch,
-    });
-    first.catch(startBackup);
-    const second = waiting.then(() => fetchBytes(backup + path, compressed, {
-      timeout: 12500, controller: secondary,
-    }));
-    return await Promise.any([first, second]);
+    const early = await pending?.(path);
+    return early || await fromMirrors(path, compressed);
   } catch {
     return fallback();
-  } finally {
-    clearTimeout(timer);
-    primary.abort();
-    secondary.abort();
   }
 }
 
-async function fetchBytes(path,compressed,{timeout=45000,range,controller=new AbortController(),onChunk}={}){
-  let timer;
-  function watch(){
-    clearTimeout(timer);
-    timer=setTimeout(()=>controller.abort(),timeout);
-  }
-  watch();
-  try{
-    const res=await fetch(new URL(path,import.meta.url),{signal:controller.signal,referrerPolicy:'no-referrer',credentials:'omit',headers:range?{Range:range}:undefined});
-    if(!res.ok)throw Error('模型资源下载失败（'+res.status+'），请重试。');
-    if(range&&res.status!==206){controller.abort();throw Error('模型源未提供分段读取');}
-    const reader=res.body.getReader(), parts=[];
-    while(true){
-      watch();
-      const {done,value}=await reader.read();
-      if(done)break;
-      parts.push(value);
-      onChunk?.();
-    }
-    clearTimeout(timer);
-    const packet=new Blob(parts);
-    if(compressed && typeof DecompressionStream==='undefined'){
-      const {gunzipSync}=await import('fflate');
-      return gunzipSync(new Uint8Array(await packet.arrayBuffer()));
-    }
-    const bytes=compressed?await new Response(packet.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer():await packet.arrayBuffer();
-    return new Uint8Array(bytes);
-  }finally{clearTimeout(timer);}
-}
 let wasmReady;
 function prepareWasm(){
   if(!wasmPack||typeof DecompressionStream==='undefined')return Promise.resolve();
   if(!wasmReady)wasmReady=(async()=>{
     const local='./packed/'+wasmPack.packed;
+    const key=new URL(local,import.meta.url).href;
+    const cache=pointMode && typeof caches!=='undefined'
+      ? await caches.open('uploadfit-runtime-v1').catch(()=>null) : null;
+    const saved=await cache?.match(key).then(r=>r?.arrayBuffer()).catch(()=>null);
+    if(saved && await sha256(saved)===wasmPack.hash){
+      ort.env.wasm.wasmBinary=new Uint8Array(saved);
+      return;
+    }
     const sources=[local];
     if(publicSite)sources.push(repository+'vendor/ort-'+wasmPack.hash.slice(0,16)+'.bin');
     sources.push(local,'./vendor/ort-wasm-simd-threaded.wasm');
@@ -105,6 +88,7 @@ function prepareWasm(){
           ? await pointAsset('vendor/ort-'+wasmPack.hash.slice(0,16)+'.bin',true,direct)
           : await direct();
         if(await sha256(binary)!==wasmPack.hash)throw Error('运行库校验失败，请重试。');
+        if(cache)cache.put(key,new Response(binary)).catch(()=>{});
         ort.env.wasm.wasmBinary=binary;
         return;
       }catch{

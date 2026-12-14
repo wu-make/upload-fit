@@ -58,6 +58,22 @@ for (const name of ["modnet", "ultraface"]) {
 }
 const wasm = await readFile(base + "vendor/ort-wasm-simd-threaded.wasm");
 const binary = { packed: await pack(wasm, false), hash: hash(wasm) };
+// Only these fixed, public assets may be primed across the isolation reload.
+const prime = [
+  ["vendor/ort-" + binary.hash.slice(0,16) + ".bin", "packed/" + binary.packed],
+  ...[models.encoder, models.decoder].flatMap(model =>
+    model.chunks.map(c => ["compact/" + c.packed, "models/" + c.hash])),
+  ["models/" + models.ultraface.sha256, "models/" + models.ultraface.sha256],
+];
+await build({
+  entryPoints: ["src/isolate.worker.js"],
+  outfile: "public/isolate.js",
+  bundle: true,
+  format: "iife",
+  target: "es2022",
+  minify: true,
+  define: { PRIME_WORKER: "true", POINT_ASSETS: JSON.stringify(prime), "import.meta.url": "self.location.href" },
+});
 const bundle = await build({
   entryPoints: [base + "segment.js"],
   bundle: true,
