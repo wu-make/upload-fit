@@ -2,6 +2,7 @@ import * as ort from "./vendor/ort.wasm.min.mjs";
 import { configureSelection, modelSession, detectFaces, segmentPortrait, segmentSubject } from "./ai.js";
 import { mainSubjectMask } from "./subject-mask.js";
 import { prepareInput } from "./sampling.js";
+import { objectCrop, placeObject, objectFit, interiorPrompt } from "./object-crop.js";
 import { refineEdges } from "./refine.js";
 
 const side = 1024;
@@ -13,8 +14,9 @@ function dimensions(width, height) {
   return [Math.max(1, Math.round(width * ratio)), Math.max(1, Math.round(height * ratio))];
 }
 
-export async function warmSelection(progress) {
+export async function warmSelection(progress, mode = "select") {
   configureSelection();
+  if (mode === "box") return modelSession("isnet", progress);
   return Promise.all([
     modelSession("encoder", progress),
     modelSession("decoder", progress),
@@ -148,9 +150,92 @@ function resizeSelection(image, mask) {
 
 export async function selectionAlpha(state, image, points, mode, progress) {
   const { width, height, data } = image;
+  // Box-only sessions skip the full-frame encoder until a point prompt
+  // or an ambiguous contour actually requires the second model.
+  configureSelection();
+  async function ensureFeatures() {
+    if (!state.features) Object.assign(state, await prepareSelection(image, progress));
+  }
+  if (mode === "box") {
+    const box = points[0]?.box;
+    if (!box) throw Error("请先拖动框选一个物体。");
+    const anchor = points[0].anchor;
+    const key = JSON.stringify([box, anchor]);
+    if (state.region?.key === key) return state.region.result;
+    const crop = objectCrop(image, box);
+    let main, score = 0, lastError;
+    if (!anchor) {
+      try {
+        const matte = await segmentSubject(crop.pixels, crop.opacity, crop.w, crop.h, progress, 0.02, false);
+        // Discard context before comparing components, so a larger neighbouring
+        // car cannot win just because it was visible in the padding.
+        const bounded = placeObject(matte.alpha, crop, width, height);
+        main = mainSubjectMask(bounded, width, height, null, 128);
+        score = objectFit(main, crop, width);
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    if (score < .48) {
+      try { await ensureFeatures(); }
+      catch (error) { if (!main || score < .06) throw error; }
+    }
+    if (score < .48 && state.features) {
+      progress("正在对照框内轮廓，排除相邻物体…");
+      const { left, right, top, bottom } = box;
+      const at = (u, v) => ({ x: left + u * (right - left), y: top + v * (bottom - top) });
+      const outside = [at(-.08, .5), at(1.08, .5), at(.5, -.08), at(.5, 1.08)]
+        .filter(p => p.x >= 0 && p.y >= 0 && p.x < 1 && p.y < 1);
+      const original = main;
+      async function probe(point, exclude, bonus = 0) {
+        let candidates;
+        try { candidates = await predict(state, point, exclude); }
+        catch (error) { lastError ??= error; return; }
+        for (const { logits } of candidates) {
+          const proposal = resizeSelection(image, logits);
+          if (anchor && proposal[Math.floor(point.y * height) * width + Math.floor(point.x * width)] < 128)
+            continue;
+          const fit = objectFit(proposal, crop, width);
+          if (!fit || fit + bonus <= score + .04) continue;
+          for (let y = 0; y < height; y++) {
+            const i = y * width;
+            if (y < crop.t || y >= crop.b) proposal.fill(0, i, i + width);
+            else {
+              proposal.fill(0, i, i + crop.l);
+              proposal.fill(0, i + crop.r, i + width);
+            }
+          }
+          main = proposal;
+          score = fit;
+        }
+      }
+      if (anchor) {
+        await probe(anchor, outside);
+        if (score < .59) await probe(anchor, []);
+      } else {
+        for (const [point, exclude] of [[at(.5,.5), []], [at(.5,.5), outside],
+            [at(.3,.5), outside], [at(.7,.5), outside]]) {
+          await probe(point, exclude);
+          if (score >= .59) break;
+        }
+        if (original && main !== original) {
+          const extra = interiorPrompt(original, main, crop, width, height);
+          if (extra) await probe(extra, outside, .10);
+        }
+      }
+    }
+    if (!main && lastError) throw lastError;
+    if (!main || score < .06)
+      throw Error("框内轮廓不明确，请缩小范围或改用智能定位补点。");
+    const alpha = refineEdges(data, main, width, height);
+    const result = { alpha, alternatives: 0, checkOutline: score < .48 };
+    state.region = { key, result };
+    return result;
+  }
   const location = p => Math.floor(p.y * height) * width + Math.floor(p.x * width);
   let alpha, alternatives = 0;
   if (mode === "auto") {
+    await ensureFeatures();
     const result = await selectPoints(state, points);
     alpha = resizeSelection(image, result.mask);
     alternatives = result.alternatives;
@@ -168,6 +253,13 @@ export async function selectionAlpha(state, image, points, mode, progress) {
   const hints = points.filter(p => p.keep).map(location);
   const selected = mainSubjectMask(alpha, width, height, hints, 128);
   const refined = refineEdges(data, selected, width, height);
+  // Saliency can miss a small car or merge touching objects. When the
+  // requested points conflict, retry the instance model with the same hints.
+  if (mode === "whole" && points.some(p => (refined[location(p)] >= 128) !== p.keep)) {
+    progress("完整轮廓与标记不符，正在按点选位置重新定位…");
+    const retry = await selectionAlpha(state, image, points, "auto", progress);
+    return { ...retry, usedPointMask: true };
+  }
   for (const point of points) {
     const index = location(point);
     if (!point.keep && refined[index] >= 128)

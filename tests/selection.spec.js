@@ -44,6 +44,13 @@ test("点选多目标，撤销、取消重选、导出与打包", async ({ page 
   await expect(save).toBeEnabled();
   await expect.poll(sample).toEqual([255, 0, 0]);
   await mark(0.75);
+  await expect(save).toBeEnabled();
+  await page.locator("#pick-mode").selectOption("box");
+  await expect(save).toBeDisabled();
+  await expect(page.locator("#pick-drop")).toBeHidden();
+  await page.locator("#pick-undo").click();
+  await expect(page.locator("#pick-mode")).toHaveValue("auto");
+  await expect.poll(sample).toEqual([255, 255, 0]);
   await save.click();
   await page.locator(".pick-button").click();
   await page.locator("#pick-clear").click();

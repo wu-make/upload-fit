@@ -154,7 +154,7 @@ export async function retouch(item, commit, current) {
     try {
       const blob = await transparentPng(image, Math.round(item.mb * 1e6));
       if (listeners.signal.aborted) return;
-      commit(blob);
+      await commit(blob);
       dialog.close();
     } catch (error) {
       if (listeners.signal.aborted) return;

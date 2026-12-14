@@ -1,3 +1,4 @@
+import { cutoutFile, downloadName, formatPicker } from "./cutout-download.js";
 import { pickSubjects, warmSelection } from "./selection.js";
 import {
   initial,
@@ -8,6 +9,7 @@ import {
 } from "./rules.js";
 import { accepts, isPdf, runJob } from "./process.js";
 
+const interactive = value => value === "select" || value === "box";
 const startup = window.uploadFitStartup ?? Promise.resolve();
 const $ = (id) => document.getElementById(id);
 const picks = new WeakMap(),
@@ -16,6 +18,7 @@ const picks = new WeakMap(),
 let results = [],
   saved = [],
   working = false;
+let converting = false;
 const status = (message) => {
   $("status").textContent = message;
 };
@@ -24,6 +27,7 @@ function setBusy(busy) {
   working = busy;
   $("controls").disabled = busy;
   $("zip").disabled = busy;
+  for (const select of $("outputs").querySelectorAll(".download-format")) select.disabled = busy;
   $("cancel-job").hidden = !busy;
   controller = busy ? new AbortController() : null;
 }
@@ -67,7 +71,7 @@ function addCard(rule) {
   el(".format").value = rule.format;
   el(".limit").value = rule.mb;
   el(".background").value = rule.background ?? "smart";
-  const selecting = () => el(".format").value === "png" && el(".background").value === "select";
+  const selecting = () => el(".format").value === "png" && interactive(el(".background").value);
   async function choose(file) {
     const current = () => card.isConnected && files.includes(file) && selecting() && !working;
     try {
@@ -77,7 +81,7 @@ function addCard(rule) {
         resetOutput();
         drawFiles();
         status("已保存选区。点「整理并检查文件」生成透明 PNG。");
-      }, current);
+      }, current, el(".background").value === "box" ? "box" : "auto");
     } catch (error) {
       status("无法打开图片。" + error.message);
     }
@@ -93,7 +97,7 @@ function addCard(rule) {
       li.append(label);
       if (selecting()) {
         const saved = selections.has(file);
-        const select = button(saved ? "修改选区" : "点选主体", () => choose(file));
+        const select = button(saved ? "修改选区" : el(".background").value === "box" ? "框选物体" : "点选主体", () => choose(file));
         select.className = "pick-button";
         li.append(select);
       }
@@ -119,13 +123,15 @@ function addCard(rule) {
     const mode = el(".format").value,
       pdf = mode === "original" || mode === "pdf";
     el(".cutout-settings").hidden = mode !== "png";
-    el(".mode-hint").textContent = selecting()
+    el(".mode-hint").textContent = selecting() && el(".background").value === "box"
+      ? "沿对角线拖框选一件物品。首次下载约 24 MB 物体模型，轮廓不清时会加载点选模型。"
+      : selecting()
       ? "逐张点击要保留的人或物体，可多选。首次下载约 11 MB 识别模型，另需运行库，图片留在本机。"
       : initialHint;
     if (selecting()) {
       startup.then(reloading => {
         if (reloading) return;
-        if (card.isConnected && selecting() && !files.length && !working) warmSelection();
+        if (card.isConnected && selecting() && !files.length && !working) warmSelection(el(".background").value);
       }).catch(() => {});
     }
     drawFiles();
@@ -136,7 +142,7 @@ function addCard(rule) {
         : pdf
           ? "JPG、PNG、WebP 或 PDF · 按清单顺序合并"
           : mode === "png"
-            ? "JPG、PNG 或 WebP · 每张导出透明 PNG"
+            ? "JPG、PNG 或 WebP · 默认透明 PNG，可在结果中换格式"
             : "JPG、PNG 或 WebP · 每张单独导出";
   }
   function addFiles(incoming) {
@@ -231,7 +237,7 @@ function openTemplate() {
 openTemplate();
 window.addEventListener("hashchange", (event) => {
   if (
-    working || $("subjects").open ||
+    working || converting || $("subjects").open ||
     (cards().some((card) => picks.get(card).length) &&
       !confirm("切换分享模板会清空当前文件，继续吗？"))
   ) {
@@ -291,7 +297,7 @@ $("share").onclick = async () => {
 };
 $("work").onsubmit = async (e) => {
   e.preventDefault();
-  if (working) return;
+  if (working || converting) return;
   resetOutput();
   let current = "",
     pending = [];
@@ -304,11 +310,12 @@ $("work").onsubmit = async (e) => {
     if (groups.flat().reduce((sum, f) => sum + f.size, 0) > 120e6)
       throw Error("单次整理最多 120 MB，请分批处理。");
     for (const [i, rule] of c.slots.entries()) {
-      if (rule.background !== "select") continue;
+      if (!interactive(rule.background)) continue;
       const missing = groups[i].findIndex(file => !selections.has(file));
       if (missing >= 0) {
         cards()[i].querySelectorAll(".pick-button")[missing].focus();
-        throw Error("请先为「" + rule.name + "」第 " + (missing + 1) + " 张照片点选主体。");
+        const action = rule.background === "box" ? "框选物体" : "点选主体";
+        throw Error("请先为「" + rule.name + "」第 " + (missing + 1) + " 张照片" + action + "。");
       }
     }
     setBusy(true);
@@ -317,8 +324,9 @@ $("work").onsubmit = async (e) => {
       const rule = c.slots[i];
       current = rule.name;
       const blobs = await runJob(
-        { files: groups[i], rule, flatten: $("flatten").checked,
-          masks: rule.background === "select" ? groups[i].map(f => selections.get(f).mask) : undefined },
+        { files: groups[i], rule: rule.background === "box" ? { ...rule, background: "select" } : rule,
+          flatten: $("flatten").checked,
+          masks: interactive(rule.background) ? groups[i].map(f => selections.get(f).mask) : undefined },
         (name) => status("正在整理 " + current + " · " + name),
         controller.signal,
       );
@@ -341,6 +349,7 @@ $("work").onsubmit = async (e) => {
       }
     }
     results = pending.map((r) => ({ ...r, url: URL.createObjectURL(r.blob) }));
+    $("format-note").hidden = !results.some(item => item.source);
     for (const item of results) {
       const row = document.createElement("div");
       row.className = "row";
@@ -368,29 +377,63 @@ $("work").onsubmit = async (e) => {
         thumb.loading = "lazy";
         thumb.src = item.url;
         thumb.alt = "";
+        const originalName = item.name;
+        let master = item.blob, format = "png";
+        const picker = formatPicker(item.name);
+        async function update(next, transparent) {
+          if (working || converting || !results.includes(item)) return;
+          converting = true;
+          $("controls").disabled = true;
+          $("zip").disabled = true;
+          for (const other of $("outputs").querySelectorAll(".download-format")) other.disabled = true;
+          a.removeAttribute("href");
+          a.setAttribute("aria-disabled", "true");
+          a.textContent = "转换中…";
+          try {
+            const blob = await cutoutFile(transparent, next, item.mb);
+            if (!results.includes(item)) return;
+            const name = downloadName(originalName, next, results, item);
+            const url = URL.createObjectURL(blob);
+            invalidateArchive();
+            URL.revokeObjectURL(item.url);
+            master = transparent;
+            format = next;
+            item.blob = blob;
+            item.name = a.download = name;
+            item.url = thumb.src = view.href = url;
+            label.textContent = name + " · " + blob.size.toLocaleString() + " B / " + item.mb + " MB";
+            status(next === "jpg" ? "JPG 不支持透明，已使用白底。切回 PNG 或 WebP 可恢复透明背景。" :
+              "已更新 " + name + "，下载图片保留透明背景。");
+          } finally {
+            converting = false;
+            $("controls").disabled = working;
+            $("zip").disabled = working;
+            for (const other of $("outputs").querySelectorAll(".download-format")) other.disabled = working;
+            picker.value = format;
+            a.href = item.url;
+            a.removeAttribute("aria-disabled");
+            a.textContent = "下载";
+          }
+        }
+        picker.onchange = async () => {
+          try { await update(picker.value, master); }
+          catch (error) { status("转换失败，已保留原文件。" + error.message); }
+        };
         const edit = button("修整边缘", async () => {
-          if (working || $("retouch").open) return;
+          if (working || converting || $("retouch").open) return;
           edit.disabled = true;
           try {
             const { retouch } = await import("./retouch.js");
-            if (!results.includes(item) || working || $("retouch").open) return;
-            await retouch(item, blob => {
-              if (!results.includes(item)) return;
-              const url = URL.createObjectURL(blob);
-              invalidateArchive();
-              URL.revokeObjectURL(item.url);
-              item.blob = blob;
-              item.url = thumb.src = view.href = a.href = url;
-              label.textContent = item.name + " · " + blob.size.toLocaleString() + " B / " + item.mb + " MB";
-              status("已更新 " + item.name + "，可单独下载或重新打包。");
-            }, () => results.includes(item) && !working);
+            if (!results.includes(item) || working || converting || $("retouch").open) return;
+            await retouch({ ...item, blob: master }, png => update(format, png),
+              () => results.includes(item) && !working);
           } catch (error) {
             status("无法打开修整工具。" + error.message);
           } finally {
             edit.disabled = false;
           }
         });
-        row.append(thumb, label, edit);
+        row.append(thumb, label, picker, edit);
       } else row.append(label);
       row.append(view, a);
       $("outputs").append(row);
@@ -405,7 +448,7 @@ $("work").onsubmit = async (e) => {
   }
 };
 $("zip").onclick = async () => {
-  if (working) return;
+  if (working || converting) return;
   setBusy(true);
   try {
     if (!archiveURL) {

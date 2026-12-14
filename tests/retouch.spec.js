@@ -86,7 +86,7 @@ test("修整后预览、单独下载和重新打包使用同一份透明图片",
 test("合照、多物体和细节选项可以用链接还原", async ({page}) => {
   await page.goto("./");
   await page.locator(".format").selectOption("png");
-  for (const mode of ["group", "multi", "detail"]) {
+  for (const mode of ["group", "multi", "detail", "box"]) {
     await page.locator(".background").selectOption(mode);
     await page.locator("#share").click();
     const url = await page.locator("#sharelink").inputValue();
@@ -94,4 +94,66 @@ test("合照、多物体和细节选项可以用链接还原", async ({page}) =>
     await page.goto(url);
     await expect(page.locator(".background")).toHaveValue(mode);
   }
+});
+
+test("抠图切换 PNG、WebP 和白底 JPG 后，预览与 ZIP 保持一致", async ({page}) => {
+  await page.goto("./");
+  await page.locator(".format").selectOption("png");
+  await page.locator(".background").selectOption("diagram");
+  await page.locator(".limit").fill("0.1");
+  const png = await page.evaluate(() => {
+    const c = document.createElement("canvas");
+    c.width = 480;
+    c.height = 280;
+    const g = c.getContext("2d");
+    g.fillStyle = "white";
+    g.fillRect(0,0,480,280);
+    g.fillStyle = "#206344";
+    g.fillRect(80,60,320,160);
+    return c.toDataURL().split(",")[1];
+  });
+  await page.locator(".picker").setInputFiles({
+    name: "car.png", mimeType: "image/png", buffer: Buffer.from(png, "base64"),
+  });
+  await page.getByRole("button",{name:"整理并检查文件"}).click();
+  const select = page.locator(".download-format");
+  await expect(select).toHaveValue("png");
+  const original = await download(page, ".action");
+  await download(page, "#zip");
+  for (const type of ["jpg","webp","png"]) {
+    if (type === "webp" && await select.locator('[value="webp"]').isDisabled()) {
+      await expect(select.locator('[value="webp"]')).toContainText("不支持");
+      continue;
+    }
+    await select.selectOption(type);
+    await expect(select).toBeEnabled();
+    await expect(select).toHaveValue(type);
+    const name = await page.locator(".action").getAttribute("download");
+    expect(name.endsWith("." + type)).toBeTruthy();
+    const data = await download(page, ".action");
+    expect(data.length).toBeLessThan(100000);
+    if (type === "jpg") expect(data.subarray(0,2).toString("hex")).toBe("ffd8");
+    if (type === "webp") expect(data.subarray(8,12).toString()).toBe("WEBP");
+    if (type === "png") expect(data.equals(original)).toBe(true);
+    const pixels = await page.evaluate(async encoded => {
+      const im = new Image();
+      im.src = "data:image/"+encoded.mime+";base64,"+encoded.data;
+      await im.decode();
+      const c = document.createElement("canvas");
+      c.width = im.width;
+      c.height = im.height;
+      const ctx = c.getContext("2d");
+      ctx.drawImage(im,0,0);
+      return [4, im.width/2].map(x => [...ctx.getImageData(x,im.height/2,1,1).data]);
+    },{mime:type === "jpg" ? "jpeg" : type,data:data.toString("base64")});
+    if (type === "jpg") expect(Math.min(...pixels[0])).toBeGreaterThan(245);
+    else expect(pixels[0][3]).toBe(0);
+    expect(pixels[1][3]).toBe(255);
+    expect(pixels[1][1]).toBeGreaterThan(pixels[1][0]);
+    expect(await page.locator(".thumb").getAttribute("src")).toBe(await page.locator(".action").getAttribute("href"));
+    const zip = unzipSync(await download(page, "#zip"));
+    expect(Object.keys(zip)).toEqual([name]);
+    expect(Buffer.from(zip[name]).equals(data)).toBe(true);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
 });

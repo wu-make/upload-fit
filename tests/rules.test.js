@@ -70,3 +70,34 @@ test("透明空图不生成空白成品，已有透明边框的图保留原像�
   await segment(image, "smart");
   assert.deepEqual(image.data, before);
 });
+
+test("物体框排除邻车，保留原有透明度，拒绝空框和无轮廓的矩形", async () => {
+  const { objectCrop, placeObject, objectFit } = await import("../public/cutout/object-crop.js");
+  const width = 80, height = 60;
+  const data = new Uint8ClampedArray(width * height * 4).fill(255);
+  data[(30 * width + 35) * 4 + 3] = 0;
+  const box = { left: .25, right: .75, top: .25, bottom: .75 };
+  const crop = objectCrop({ width, height, data }, box);
+  const mask = new Uint8Array(crop.w * crop.h);
+  for (let y = 0; y < crop.h; y++) for (let x = 0; x < crop.w; x++) {
+    if (x + crop.x < 20 || (x + crop.x > 23 && x + crop.x < 56 && y + crop.y > 17 && y + crop.y < 42))
+      mask[y * crop.w + x] = 255;
+  }
+  const alpha = placeObject(mask,crop,width,height);
+  assert.equal(alpha[30*width+18],0);
+  assert.equal(alpha[30*width+35],0);
+  assert.equal(alpha[30*width+39],255);
+  assert.ok(objectFit(alpha,crop,width) > .48);
+  assert.throws(() => placeObject(mask.fill(255),crop,width,height));
+  assert.throws(() => objectCrop({width,height,data},{...box,right:.26}));
+});
+
+test("物体被水面或空隙分开时，从实心轮廓内补点", async () => {
+  const { interiorPrompt } = await import("../public/cutout/object-crop.js");
+  const subject = new Uint8Array(100);
+  for (let y = 6; y < 9; y++) subject.fill(255, y*10+1, y*10+9);
+  const box = {l:0,t:0,r:10,b:10};
+  const prompt = interiorPrompt(subject, new Uint8Array(100), box, 10, 10);
+  assert.ok(prompt.x > .1 && prompt.x < .9 && prompt.y > .6);
+  assert.equal(interiorPrompt(subject,subject,box,10,10),null);
+});

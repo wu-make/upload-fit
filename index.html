@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#f7f7f1" />
     <meta
       name="description"
-      content="传得上 UploadFit 在本机为人像和商品照片去背景、导出透明 PNG、合并 PDF、压到指定大小，支持批量命名与分享材料模板。"
+      content="传得上 UploadFit 在本机为人像、汽车和商品照片去背景、导出透明 PNG、WebP 或白底 JPG、合并 PDF、压到指定大小，支持批量命名与分享材料模板。"
     />
     <title>传得上 UploadFit · 照片合成 PDF、按大小压缩与批量命名</title>
     <link rel="canonical" href="https://wu-make.github.io/upload-fit/" />
@@ -32,7 +32,7 @@
       <div class="lead">
         <p class="eyebrow">材料整理台</p>
         <h1>把材料整理好，<em>再提交。</em></h1>
-        <p>照片合并、文件压缩、统一命名。要给照片抠图，可在材料项中选择「去背景 · 透明 PNG」。</p>
+        <p>照片合并、文件压缩、统一命名。要给照片抠图，可在材料项中选择「去背景 · PNG / WebP / JPG」。</p>
       </div>
       <form id="work">
         <fieldset id="controls">
@@ -89,6 +89,7 @@
           <h2>已整理文件</h2>
           <button id="zip">下载全部 ZIP</button>
         </div>
+        <p id="format-note" class="hint" hidden>棋盘格表示透明。PNG 和 WebP 保留透明背景，JPG 会铺白底。切换格式后，ZIP 同步更新。</p>
         <div id="outputs"></div>
       </section>
     </main>
@@ -115,6 +116,7 @@
           <option value="auto">智能定位</option>
           <option value="hair">人像发丝</option>
           <option value="whole">完整物体</option>
+          <option value="box">框选物体</option>
         </select>
         <button id="pick-variant">换个范围</button>
         <button id="pick-view" aria-pressed="false">看透明底</button>
@@ -124,7 +126,7 @@
           <option value="4">放大 4 倍</option>
         </select>
       </div>
-      <div class="pick-help">点主体内部，可连续多选。点标记可移除。只选中局部时可试「完整物体」。</div>
+      <div class="pick-help">点主体内部，可连续多选。点标记可移除。小物件、车流中的单辆车可以试「框选物体」。</div>
       <p id="pick-status" role="status"></p>
       <button id="pick-save" class="primary" disabled>确认选择</button>
     </dialog>
@@ -177,7 +179,7 @@
             >输出格式<select class="format">
               <option value="pdf">合成一份 PDF</option>
               <option value="jpg">每张输出 JPG</option>
-              <option value="png">去背景 · 透明 PNG</option>
+              <option value="png">去背景 · PNG / WebP / JPG</option>
               <option value="original">仅批量命名，保留原格式</option>
             </select></label
           ><label
@@ -195,6 +197,7 @@
           <select class="background">
             <option value="smart">自动判断</option>
             <option value="select">智能点选 / 可多选</option>
+              <option value="box">框选物体 / 汽车与商品</option>
             <option value="portrait">人像 / 证件照</option>
             <option value="group">合照 / 保留多人</option>
             <option value="photo">物体 / 商品照</option>
