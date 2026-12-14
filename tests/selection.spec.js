@@ -88,3 +88,18 @@ test("点选模板保留模式，未完成选择时定位到对应文件", async
   await expect(page.locator("#status")).toContainText("第 1 张照片点选主体");
   await expect(page.locator(".pick-button").first()).toBeFocused();
 });
+
+test("仅进入点选模式后预热模型，支持共享内存时启用并行推理", async ({page}) => {
+  await page.goto("./");
+  const workers = page.workers();
+  expect(workers.some(w => w.url().includes("selection.worker"))).toBe(false);
+  const warm = page.waitForEvent("worker", w => w.url().includes("selection.worker"));
+  await page.locator(".format").selectOption("png");
+  await page.locator(".background").selectOption("select");
+  const worker = await warm;
+  const isolated = await page.evaluate(() => self.crossOriginIsolated);
+  expect(await worker.evaluate(() => self.crossOriginIsolated)).toBe(isolated);
+  if (isolated) expect(await worker.evaluate(() => typeof SharedArrayBuffer)).toBe("function");
+  await expect(page.locator("#subjects")).not.toBeVisible();
+  await expect(page.locator(".files li")).toHaveCount(0);
+});

@@ -2,7 +2,7 @@ import { removeBackground } from "./engine.js";
 import { hasUniformBorder } from "./routing.js";
 import { hasTransparentBorder, foregroundFraction } from "./safety.js";
 import { refineEdges } from "./refine.js";
-export { prepareSelection, selectionAlpha } from "./selection.js";
+export { warmSelection, prepareSelection, selectionAlpha } from "./selection.js";
 
 async function photograph(data, alpha, width, height, mode, progress) {
   const ai = await import("./ai.js");

@@ -1,3 +1,4 @@
+import { startup } from "./isolation.js";
 import {
   initial,
   validate,
@@ -121,6 +122,13 @@ function addCard(rule) {
     el(".mode-hint").textContent = selecting()
       ? "逐张点击要保留的人或物体，可多选。首次下载约 11 MB 识别模型，另需运行库，图片留在本机。"
       : initialHint;
+    if (selecting()) {
+      startup.then(async reloading => {
+        if (reloading) return;
+        const { warmSelection } = await import("./selection.js");
+        if (card.isConnected && selecting() && !files.length && !working) warmSelection();
+      }).catch(() => {});
+    }
     drawFiles();
     el(".picker").accept = ".jpg,.jpeg,.png,.webp" + (pdf ? ",.pdf" : "");
     el(".drop small").textContent =

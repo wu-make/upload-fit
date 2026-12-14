@@ -1,5 +1,5 @@
 import * as ort from "./vendor/ort.wasm.min.mjs";
-import { modelSession, detectFaces, segmentPortrait, segmentSubject } from "./ai.js";
+import { configureSelection, modelSession, detectFaces, segmentPortrait, segmentSubject } from "./ai.js";
 import { mainSubjectMask } from "./subject-mask.js";
 import { prepareInput } from "./sampling.js";
 import { refineEdges } from "./refine.js";
@@ -13,14 +13,20 @@ function dimensions(width, height) {
   return [Math.max(1, Math.round(width * ratio)), Math.max(1, Math.round(height * ratio))];
 }
 
+export async function warmSelection(progress) {
+  configureSelection();
+  return Promise.all([
+    modelSession("encoder", progress),
+    modelSession("decoder", progress),
+    modelSession("ultraface", progress).catch(() => null),
+  ]);
+}
+
 export async function prepareSelection(image, progress) {
   const { data, width, height } = image;
   const [w, h] = dimensions(width, height);
-  const [encoder, decoder, faces] = await Promise.all([
-    modelSession("encoder", progress),
-    modelSession("decoder", progress),
-    detectFaces(data, width, height, progress).catch(() => []),
-  ]);
+  const [encoder, decoder, detector] = await warmSelection(progress);
+  const faces = detector ? await detectFaces(data, width, height, progress).catch(() => []) : [];
   progress("正在分析图片，分析完成后可连续点选…");
   const rgb = prepareInput(data, width, height, w, h, 0);
   const values = new Float32Array(3 * side * side);

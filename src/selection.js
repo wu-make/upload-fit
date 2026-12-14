@@ -12,6 +12,18 @@ function releaseModel() {
 window.addEventListener("pagehide", releaseModel);
 window.addEventListener("cutout-model-change", releaseModel);
 
+function newWorker() {
+  return new Worker(new URL("./selection.worker.js", import.meta.url), { type: "module" });
+}
+
+export function warmSelection() {
+  if (idleWorker || dialog.open || navigator.connection?.saveData) return;
+  idleWorker = newWorker();
+  idleWorker.onerror = releaseModel;
+  idleWorker.postMessage({ warm: true, assets: new URL("cutout/", document.baseURI).href });
+  expiry = setTimeout(releaseModel, 90000);
+}
+
 export async function pickSubjects(file, previous, commit, current) {
   const original = await photo(file, 2048);
   if (!current() || dialog.open) return;
@@ -25,7 +37,7 @@ export async function pickSubjects(file, previous, commit, current) {
   const mode = el("pick-mode");
   mode.value = previous?.mode ?? "auto";
   const message = el("pick-status");
-  const worker = idleWorker || new Worker(new URL("./selection.worker.js", import.meta.url), { type: "module" });
+  const worker = idleWorker || newWorker();
   clearTimeout(expiry);
   idleWorker = null;
   let confirmed = false;

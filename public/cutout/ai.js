@@ -13,6 +13,29 @@ async function sha256(bytes){
   const digest=await crypto.subtle.digest('SHA-256',bytes);
   return Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
 }
+// A slow connection to Pages can dominate a cold point selection. Only fetch
+// immutable project assets here. The caller checks the decoded SHA-256 before
+// using or caching any bytes. Self-hosted deployments stay entirely local.
+const pointMirror = 'https://fastly.jsdelivr.net/gh/wu-make/upload-fit@c39321f/public/cutout/';
+let pointMode = false;
+export function configureSelection() {
+  if (pointMode) return;
+  pointMode = true;
+  if (self.crossOriginIsolated && typeof SharedArrayBuffer !== "undefined")
+    ort.env.wasm.numThreads = Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1));
+}
+
+async function pointAsset(path, compressed, fallback) {
+  if (!publicSite || !pointMode) return fallback();
+  // Stop waiting for a stalled mirror, including a connection with no headers.
+  // Continue through the original origin and its checksum/retry logic.
+  for (const host of [pointMirror, pointMirror.replace('fastly.', 'cdn.')]) {
+    try { return await fetchBytes(host + path, compressed, { timeout: 6500 }); }
+    catch { /* Try the next route without discarding verified chunks. */ }
+  }
+  return fallback();
+}
+
 async function fetchBytes(path,compressed,{timeout=45000,range}={}){
   const controller=new AbortController();
   let timer;
@@ -53,7 +76,10 @@ function prepareWasm(){
     for(const [index,url] of sources.entries()){
       try{
         const compressed=!url.endsWith('.wasm');
-        const binary=await fetchBytes(url,compressed,{timeout:index===0?18000:45000});
+        const direct=()=>fetchBytes(url,compressed,{timeout:index===0?18000:45000});
+        const binary=index===0
+          ? await pointAsset('vendor/ort-'+wasmPack.hash.slice(0,16)+'.bin',true,direct)
+          : await direct();
         if(await sha256(binary)!==wasmPack.hash)throw Error('运行库校验失败，请重试。');
         ort.env.wasm.wasmBinary=binary;
         return;
@@ -78,7 +104,8 @@ async function loadModel(name,progress){
       const url=source==='repository'
         ? 'https://raw.githubusercontent.com/wu-make/upload-fit/main/public/cutout/'+path
         : './'+path;
-      return fetchBytes(url,true,{timeout:source==='repository'?25000:45000});
+      const direct=()=>fetchBytes(url,true,{timeout:source==='repository'?25000:45000});
+      return source==='mirror' ? pointAsset(path,true,direct) : direct();
     }
     const path='./models/'+chunk.hash;
     if(source==='repository')return fetchBytes(repository+'models/'+chunk.hash,false,{timeout:25000});
@@ -88,6 +115,7 @@ async function loadModel(name,progress){
       return fetchBytes(manifest.source,false,{timeout:25000,range:'bytes='+start+'-'+(end-1)});
     }
     if(source==='original'||!chunk.packed||typeof DecompressionStream==='undefined')return fetchBytes(path,false);
+    if(source==='mirror')return pointAsset('models/'+chunk.hash,false,()=>download('site',chunk));
     const packed=await fetchBytes('./packed/'+chunk.packed,true,{timeout:30000});
     const mid=Math.ceil(packed.length/2),bytes=new Uint8Array(packed.length);
     for(let i=0;i<mid;i++){
@@ -137,10 +165,10 @@ async function loadModel(name,progress){
     const publicSources=compact
       ? ['site','repository','site','repository','site','repository']
       : ['upstream','repository','site','site'];
-    // On mobile WebKit the cross-origin mirror can stall even after all
-    // same-origin blocks finish. Use it only for recovery on the point models.
+    // The raw GitHub source remains a recovery route for point models.
     const pointModel=name==='encoder'||name==='decoder';
-    const lanes=external&&!pointModel?publicSources:Array(Math.min(6,pending.length)).fill('site');
+    const mirror=publicSite&&pointMode&&(pointModel||name==='ultraface');
+    const lanes=external&&!pointModel?publicSources:Array(Math.min(6,pending.length)).fill(mirror?'mirror':'site');
     await Promise.all(lanes.map(lane));
     // A network change can reset every in-flight fetch together. Keep successes,
     // wait for connectivity to settle, then retry only outstanding chunks.
