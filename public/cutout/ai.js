@@ -161,17 +161,33 @@ async function loadModel(name,progress){
   progress('正在初始化主体识别…');
   return ort.InferenceSession.create(buffer,{executionProviders:['wasm'],graphOptimizationLevel:'all',logSeverityLevel:3});
 }
-function modelSession(name,progress){if(!sessions.has(name))sessions.set(name,loadModel(name,progress).catch(e=>{sessions.delete(name);throw e;}));return sessions.get(name);}
-export async function detectPortrait(pixels,width,height,progress=()=>{}){
+export function modelSession(name,progress){if(!sessions.has(name))sessions.set(name,loadModel(name,progress).catch(e=>{sessions.delete(name);throw e;}));return sessions.get(name);}
+export async function detectFaces(pixels,width,height,progress=()=>{}){
  if(faceCache.has(pixels))return faceCache.get(pixels);
  const session=await modelSession('ultraface',progress),input=new ort.Tensor('float32',prepareInput(pixels,width,height,320,240,127/255,128/255),[1,3,240,320]);
  progress('正在判断人像或物体…');const outputs=await session.run({[session.inputNames[0]]:input});
  try{
-  const values=Object.values(outputs),scores=values.find(t=>t.dims.at(-1)===2)?.data,boxes=values.find(t=>t.dims.at(-1)===4)?.data;let best=null;
+  const values=Object.values(outputs),scores=values.find(t=>t.dims.at(-1)===2)?.data,boxes=values.find(t=>t.dims.at(-1)===4)?.data;
   if(!scores||!boxes)throw Error('人像检测结果无效');
-  for(let i=0;i<scores.length/2;i++){const confidence=scores[i*2+1],x0=boxes[i*4],y0=boxes[i*4+1],x1=boxes[i*4+2],y1=boxes[i*4+3],area=(x1-x0)*(y1-y0);if(confidence>.90&&area>.006&&(!best||area>best.area))best={x:Math.max(0,Math.min(1,(x0+x1)/2)),y:Math.max(0,Math.min(1,(y0+y1)/2)),area};}
-  faceCache.set(pixels,best);return best;
+  const faces=[];
+  for(let i=0;i<scores.length/2;i++){
+    if(scores[i*2+1]<=.90)continue;
+    const [x0,y0,x1,y1]=boxes.subarray(i*4,i*4+4);
+    const w=x1-x0,h=y1-y0;
+    if(w*h<.002 || w<=0 || h<=0)continue;
+    faces.push({x:Math.max(0,Math.min(1,(x0+x1)/2)),y:Math.max(0,Math.min(1,(y0+y1)/2)),w,h,area:w*h});
+  }
+  faces.sort((a,b)=>b.area-a.area);
+  const distinct=[];
+  for(const f of faces){
+    if(!distinct.some(a=>Math.abs(f.x-a.x)<a.w*.5 && Math.abs(f.y-a.y)<a.h*.5))distinct.push(f);
+  }
+  faceCache.set(pixels,distinct);return distinct;
  }finally{input.dispose();for(const tensor of Object.values(outputs))tensor.dispose();}
+}
+export async function detectPortrait(pixels,width,height,progress=()=>{}){
+  const [first]=await detectFaces(pixels,width,height,progress);
+  return first?.area>.006?first:null;
 }
 export async function segmentPortrait(pixels,alpha,width,height,progress=()=>{},cleanup=.02,keepMain=true,face=null){
  let mask=portraitMasks.get(pixels);

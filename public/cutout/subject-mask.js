@@ -8,7 +8,8 @@ export function mainSubjectMask(values,width,height,hint=null,threshold=180){
   while(head<tail){const q=queue[head++],x=q%width;if(x)add(q-1);if(x<width-1)add(q+1);if(q>=width)add(q-width);if(q<n-width)add(q+width);}
   if(tail>bestSize){bestSize=tail;best=label;}
  }
- if(!best)return new Uint8Array(values);
+ const multiple=Array.isArray(hint);
+ if(!best)return multiple?new Uint8Array(n):new Uint8Array(values);
  if(Number.isInteger(hint)&&hint>=0&&hint<n&&labels[hint])best=labels[hint];
  // All confident components compete for soft pixels. A nearby background
  // component must not be retained merely because it is within the edge radius.
@@ -16,5 +17,9 @@ export function mainSubjectMask(values,width,height,hint=null,threshold=180){
  for(let p=0;p<n;p++)if(labels[p]){distance[p]=0;queue[tail++]=p;}
  const add=(p,owner,depth)=>{if(!labels[p]){labels[p]=owner;distance[p]=depth;queue[tail++]=p;}};
  while(head<tail){const p=queue[head++],depth=distance[p]+1;if(depth>12)continue;const x=p%width,owner=labels[p];if(x)add(p-1,owner,depth);if(x<width-1)add(p+1,owner,depth);if(p>=width)add(p-width,owner,depth);if(p<n-width)add(p+width,owner,depth);}
- const result=new Uint8Array(n);for(let p=0;p<n;p++)result[p]=labels[p]===best?values[p]:0;return result;
+ const selected=new Uint8Array(label+1);
+ if(multiple){
+   for(const index of hint)if(labels[index])selected[labels[index]]=1;
+ }else selected[best]=1;
+ const result=new Uint8Array(n);for(let p=0;p<n;p++)result[p]=selected[labels[p]]?values[p]:0;return result;
 }

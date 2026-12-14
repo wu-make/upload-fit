@@ -19,7 +19,7 @@ async function checkHeader(file) {
     throw Error("文件损坏、扩展名不符或无法解码：" + file.name);
 }
 
-async function photo(file, longest = 4096) {
+export async function photo(file, longest = 4096) {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
@@ -118,7 +118,7 @@ async function imageOperation(op, data, documents) {
 
 let idleCutout = null,
   idleTimer;
-function releaseIdle() {
+export function releaseIdle() {
   clearTimeout(idleTimer);
   idleCutout?.worker.terminate();
   idleCutout = null;

@@ -9,6 +9,7 @@ import { accepts, isPdf, runJob } from "./process.js";
 
 const $ = (id) => document.getElementById(id);
 const picks = new WeakMap(),
+  selections = new WeakMap(),
   cards = () => Array.from($("slots").children);
 let results = [],
   saved = [],
@@ -31,6 +32,7 @@ function invalidateArchive() {
 }
 function resetOutput() {
   invalidateArchive();
+  if ($("subjects").open) $("subjects").close();
   if ($("retouch").open) $("retouch").close();
   for (const item of results) URL.revokeObjectURL(item.url);
   results = [];
@@ -63,6 +65,22 @@ function addCard(rule) {
   el(".format").value = rule.format;
   el(".limit").value = rule.mb;
   el(".background").value = rule.background ?? "smart";
+  const selecting = () => el(".format").value === "png" && el(".background").value === "select";
+  async function choose(file) {
+    const current = () => card.isConnected && files.includes(file) && selecting() && !working;
+    try {
+      const { pickSubjects } = await import("./selection.js");
+      if (!current()) return;
+      await pickSubjects(file, selections.get(file), choice => {
+        selections.set(file, choice);
+        resetOutput();
+        drawFiles();
+        status("已保存选区。点「整理并检查文件」生成透明 PNG。");
+      }, current);
+    } catch (error) {
+      status("无法打开图片。" + error.message);
+    }
+  }
   function drawFiles() {
     const list = el(".files");
     list.replaceChildren();
@@ -71,13 +89,19 @@ function addCard(rule) {
       li.className = "row";
       const label = document.createElement("span");
       label.textContent = i + 1 + ". " + file.name;
+      li.append(label);
+      if (selecting()) {
+        const saved = selections.has(file);
+        const select = button(saved ? "修改选区" : "点选主体", () => choose(file));
+        select.className = "pick-button";
+        li.append(select);
+      }
       function reorder(step) {
         resetOutput();
         [files[i], files[i + step]] = [files[i + step], files[i]];
         drawFiles();
       }
       li.append(
-        label,
         button("上移", () => reorder(-1), !i),
         button("下移", () => reorder(1), i === files.length - 1),
         button("移除", () => {
@@ -89,10 +113,15 @@ function addCard(rule) {
       list.append(li);
     });
   }
+  const initialHint = el(".mode-hint").textContent;
   function syncFormat() {
     const mode = el(".format").value,
       pdf = mode === "original" || mode === "pdf";
     el(".cutout-settings").hidden = mode !== "png";
+    el(".mode-hint").textContent = selecting()
+      ? "逐张点击要保留的人或物体，可多选。首次下载约 11 MB 识别模型，另需运行库，图片留在本机。"
+      : initialHint;
+    drawFiles();
     el(".picker").accept = ".jpg,.jpeg,.png,.webp" + (pdf ? ",.pdf" : "");
     el(".drop small").textContent =
       mode === "original"
@@ -126,6 +155,7 @@ function addCard(rule) {
     }
     files.push(...added);
     drawFiles();
+    if (selecting() && added.length === 1) choose(added[0]);
   }
   el(".picker").onchange = (e) => {
     addFiles(e.target.files);
@@ -137,6 +167,7 @@ function addCard(rule) {
     addFiles(e.dataTransfer.files);
   };
   el(".format").onchange = syncFormat;
+  el(".background").onchange = syncFormat;
   syncFormat();
   el(".remove").onclick = () => {
     resetOutput();
@@ -193,7 +224,7 @@ function openTemplate() {
 openTemplate();
 window.addEventListener("hashchange", (event) => {
   if (
-    working ||
+    working || $("subjects").open ||
     (cards().some((card) => picks.get(card).length) &&
       !confirm("切换分享模板会清空当前文件，继续吗？"))
   ) {
@@ -265,13 +296,22 @@ $("work").onsubmit = async (e) => {
       throw Error("请为「" + c.slots[missing].name + "」选择文件。");
     if (groups.flat().reduce((sum, f) => sum + f.size, 0) > 120e6)
       throw Error("单次整理最多 120 MB，请分批处理。");
+    for (const [i, rule] of c.slots.entries()) {
+      if (rule.background !== "select") continue;
+      const missing = groups[i].findIndex(file => !selections.has(file));
+      if (missing >= 0) {
+        cards()[i].querySelectorAll(".pick-button")[missing].focus();
+        throw Error("请先为「" + rule.name + "」第 " + (missing + 1) + " 张照片点选主体。");
+      }
+    }
     setBusy(true);
     const used = new Set();
     for (let i = 0; i < c.slots.length; i++) {
       const rule = c.slots[i];
       current = rule.name;
       const blobs = await runJob(
-        { files: groups[i], rule, flatten: $("flatten").checked },
+        { files: groups[i], rule, flatten: $("flatten").checked,
+          masks: rule.background === "select" ? groups[i].map(f => selections.get(f).mask) : undefined },
         (name) => status("正在整理 " + current + " · " + name),
         controller.signal,
       );

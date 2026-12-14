@@ -22,18 +22,28 @@ async function pack(bytes, shuffle) {
   await writeFile(packed + filename, compressed);
   return filename;
 }
-const compact = JSON.parse(await readFile(base + "compact/manifest.json", "utf8"));
-let offset = 0;
-for (const chunk of compact.chunks) {
-  const packedBytes = await readFile(base + "compact/" + chunk.packed);
-  const raw = gunzipSync(packedBytes);
-  if (hash(packedBytes) + ".bin" !== chunk.packed || hash(raw) !== chunk.hash ||
-      chunk.offsets[0] !== offset || chunk.offsets[1] !== offset + raw.length)
-    throw Error("Invalid compact IS-Net chunk: " + chunk.hash);
-  offset += raw.length;
+async function verifiedModel(name) {
+  const manifest = JSON.parse(await readFile(base + "compact/" + name + ".json", "utf8"));
+  let offset = 0;
+  const digest = createHash("sha256");
+  for (const chunk of manifest.chunks) {
+    const packedBytes = await readFile(base + "compact/" + chunk.packed);
+    const raw = gunzipSync(packedBytes);
+    if (hash(packedBytes) + ".bin" !== chunk.packed || hash(raw) !== chunk.hash ||
+        chunk.offsets[0] !== offset || chunk.offsets[1] !== offset + raw.length)
+      throw Error("Invalid model chunk: " + chunk.hash);
+    offset += raw.length;
+    digest.update(raw);
+  }
+  if (offset !== manifest.size || (manifest.sha256 && manifest.sha256 !== digest.digest("hex")))
+    throw Error("Incomplete model: " + name);
+  return manifest;
 }
-if (offset !== compact.size) throw Error("Incomplete compact IS-Net model");
-const models = { isnet: compact };
+const models = {
+  isnet: await verifiedModel("manifest"),
+  encoder: await verifiedModel("encoder"),
+  decoder: await verifiedModel("decoder"),
+};
 for (const name of ["modnet", "ultraface"]) {
   const manifest = JSON.parse(
     await readFile(base + "models/" + name + ".json", "utf8"),

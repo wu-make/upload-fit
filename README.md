@@ -1,6 +1,6 @@
 # 📁 传得上 · UploadFit
 
-**[打开在线整理台 ↗](https://wu-make.github.io/upload-fit/)**　·　[试用报名材料模板](https://wu-make.github.io/upload-fit/#t=%7B%22v%22%3A1%2C%22title%22%3A%22%E6%8A%A5%E5%90%8D%E6%9D%90%E6%96%99%22%2C%22slots%22%3A%5B%7B%22name%22%3A%22%E7%94%B3%E8%AF%B7%E8%A1%A8%22%2C%22format%22%3A%22pdf%22%2C%22mb%22%3A2%7D%2C%7B%22name%22%3A%22%E6%8A%A5%E5%90%8D%E7%85%A7%22%2C%22format%22%3A%22jpg%22%2C%22mb%22%3A0.2%7D%5D%7D)　·　[手机界面](docs/mobile.png)
+**[打开在线整理台 ↗](https://wu-make.github.io/upload-fit/)**　·　[点选抠图](https://wu-make.github.io/upload-fit/#t=%7B%22v%22%3A1%2C%22title%22%3A%22%E7%82%B9%E9%80%89%E4%B8%BB%E4%BD%93%22%2C%22slots%22%3A%5B%7B%22name%22%3A%22%E6%8A%A0%E5%9B%BE%22%2C%22format%22%3A%22png%22%2C%22mb%22%3A5%2C%22background%22%3A%22select%22%7D%5D%7D)　·　[试用报名材料模板](https://wu-make.github.io/upload-fit/#t=%7B%22v%22%3A1%2C%22title%22%3A%22%E6%8A%A5%E5%90%8D%E6%9D%90%E6%96%99%22%2C%22slots%22%3A%5B%7B%22name%22%3A%22%E7%94%B3%E8%AF%B7%E8%A1%A8%22%2C%22format%22%3A%22pdf%22%2C%22mb%22%3A2%7D%2C%7B%22name%22%3A%22%E6%8A%A5%E5%90%8D%E7%85%A7%22%2C%22format%22%3A%22jpg%22%2C%22mb%22%3A0.2%7D%5D%7D)　·　[手机界面](docs/mobile.png)
 
 报名系统只收一份 2 MB 以内的 PDF，手机里却是几张照片。把照片放进「传得上」，排好页序，填上限额，就能下载合并后的文件。结果旁边会列出实际字节数，点 **预览** 可以放大检查小字和印章。
 
@@ -21,6 +21,19 @@
 
 每个材料项有独立的名称、格式和大小上限，同一张清单可以同时准备申请表、证明照片和附件。前缀填「李明」、材料项取名「证明」时，两张 JPG 会命名为 `李明_证明.jpg` 和 `李明_证明_02.jpg`。文件名中的路径符号会替换为下划线。成品可逐份预览、下载，也可一次下载 ZIP。大小限制作用于 ZIP 里的每份成品。
 
+## 点一下，留下合照里想要的人
+
+[打开智能点选](https://wu-make.github.io/upload-fit/#t=%7B%22v%22%3A1%2C%22title%22%3A%22%E7%82%B9%E9%80%89%E4%B8%BB%E4%BD%93%22%2C%22slots%22%3A%5B%7B%22name%22%3A%22%E6%8A%A0%E5%9B%BE%22%2C%22format%22%3A%22png%22%2C%22mb%22%3A5%2C%22background%22%3A%22select%22%7D%5D%7D)，选一张照片。也可以从整理台选「去背景 · 透明 PNG」→「智能点选 / 可多选」。电脑用鼠标，手机用手指。
+
+1. 在衣服、躯干或物体内部点一下，避开轮廓。要一起保留两个人，就分别点他们。选中的部分保持明亮，背景变暗。
+2. 选多了就切到「排除」，点不想留下的部分。也可以点标记移除，或用「撤销」退回上一步。每张图最多标记 32 个点。
+3. 点「看透明底」检查结果。点中外套却想保留整个人，可用「换个范围」切换最后一个保留点的候选区域。头发毛边试「人像发丝」，车架、宠物或商品只选中一小块时试「完整物体」。相互遮挡的人优先用「智能定位」。
+4. 点「确认选择」后，回到清单点「整理并检查文件」。一次选入多张图片时，逐张点文件名旁的「点选主体」。下载前还可以用「修整边缘」刷回误删区域，或擦掉残留。
+
+点选使用 [SlimSAM](https://huggingface.co/Xenova/slimsam-77-uniform/tree/5850ab45f587c112167512ffef949107115e26a0) 和人脸检测，初次约需 11 MB 模型及 3.7 MB 运行库。同一窗口内只分析一次原图，后续点击复用图像特征。人像发丝和完整物体会按需加载对应模型。选择坐标和照片留在本机，分享链接只记录处理规则。关闭点选窗口会释放该图的模型会话，重新打开时需要重新分析。反光、遮挡或颜色相近的相邻主体可能需要补点和修整。
+
+**Point-and-click background removal** · Tap to select multiple people, pets or objects. Add negative points to exclude unwanted areas, check the transparent preview and save the result as a PNG or a ZIP of multiple cutouts.
+
 ## 给照片去背景
 
 [打开图片去背景模板](https://wu-make.github.io/upload-fit/#t=%7B%22v%22%3A1%2C%22title%22%3A%22%E5%9B%BE%E7%89%87%E5%8E%BB%E8%83%8C%E6%99%AF%22%2C%22slots%22%3A%5B%7B%22name%22%3A%22%E9%80%8F%E6%98%8E%E5%9B%BE%E7%89%87%22%2C%22format%22%3A%22png%22%2C%22mb%22%3A2%2C%22background%22%3A%22smart%22%7D%5D%7D)，选择自己的 JPG、PNG 或 WebP。白纸上的图或纯色底图可选「纯色背景 / 图表」，通常最快。证件照可选「人像」，商品照可选「物体」。整理完成后，点「预览」检查头发、细杆和主体边缘，再下载透明 PNG。需要放进 PDF 时，可以将导出的 PNG 加入 PDF 材料项，透明处会铺白底。
@@ -33,7 +46,7 @@
 
 正式站从本站和项目的 GitHub 仓库读取物体模型，人像还可以从 Hugging Face 读取。其他域名上的自托管部署从自己的站点读取模型。每块都在设备上校验，连接中断时续传剩余分块。照片留在浏览器里。[八张照片的画质对比与冷启动测试](docs/cutout-quality.md)
 
-连续用同一模式抠图可以复用已加载的模型，空闲 90 秒后释放内存。抠图最长边为 2048 像素，文件仍超限时会继续缩小。复杂背景可能需要换另一种模式。处理或打包期间可取消，原文件可继续使用。[模型来源与授权](https://wu-make.github.io/upload-fit/cutout/third-party.html)
+连续使用同一种自动抠图模式可以复用已加载的模型，空闲 90 秒后释放内存。抠图最长边为 2048 像素，文件仍超限时会继续缩小。复杂背景可能需要换另一种模式。处理或打包期间可取消，原文件可继续使用。[模型来源与授权](https://wu-make.github.io/upload-fit/cutout/third-party.html)
 
 ## 🔗 把提交要求发给别人
 

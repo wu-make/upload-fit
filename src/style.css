@@ -298,7 +298,56 @@ main {
 }
 .cutout-settings:not([hidden]){display:grid;gap:5px;margin:0 0 14px;font-weight:600}
 .cutout-settings small{font-weight:normal}
-#retouch {
+.files .pick-button { background: #e1efd0; border-color: #95b08a; font-weight: 600; }
+#pick-image {
+  position: relative;
+  margin: auto;
+  background: #162721;
+}
+#pick-image.transparent {
+  background: repeating-conic-gradient(#d8ded9 0 25%, white 0 50%) 0 / 18px 18px;
+}
+#pick-image canvas, #pick-marks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#pick-source { cursor: crosshair; touch-action: pan-x pan-y; }
+#pick-image.selected #pick-source { opacity: .35; }
+#pick-image.transparent #pick-source { opacity: 0; }
+#pick-preview, #pick-marks { pointer-events: none; }
+#pick-image:not(.selected) #pick-preview, #pick-image.transparent #pick-marks { display: none; }
+#pick-marks button {
+  pointer-events: auto;
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  border: 2px solid white;
+  border-radius: 50%;
+  color: white;
+  background: #107342;
+  font: bold 18px/20px system-ui, sans-serif;
+  box-shadow: 0 1px 5px #0006;
+}
+#pick-marks .negative, #subjects #pick-drop[aria-pressed="true"] { background: #a63228; }
+#subjects .canvas-frame { height: clamp(180px, 45dvh, 540px); }
+#subjects #pick-mode, #subjects #pick-zoom { min-width: 0; padding: 7px 3px; }
+#subjects .tools { gap: 4px; }
+@media (max-width: 540px) {
+  #subjects .tools button, #subjects .tools select { font-size: 13px; padding-inline: 3px; }
+  #subjects #pick-mode, #subjects #pick-zoom { flex: 1 1 74px; }
+  #subjects #pick-variant, #subjects #pick-view { flex: 1 1 auto; }
+}
+#subjects .pick-help, #pick-status { font-size: 13px; color: #48614e; margin: 6px 0; }
+#pick-status { font-weight: 600; min-height: 20px; }
+@media (max-width: 520px) {
+  .files .row:has(.pick-button) span { flex-basis: 100%; }
+}
+:is(#retouch, #subjects) {
   width: min(820px, 96vw);
   max-height: 96dvh;
   border: 1px solid #c3cfbd;
@@ -306,19 +355,19 @@ main {
   padding: clamp(10px, 2vw, 20px);
   color: inherit;
 }
-#retouch::backdrop { background: #10281999; }
-#retouch .tools {
+:is(#retouch, #subjects)::backdrop { background: #10281999; }
+:is(#retouch, #subjects) .tools {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
   align-items: center;
   margin: 10px 0;
 }
-#retouch .tools button { flex: auto; padding: 7px 5px; }
-#retouch [aria-pressed="true"] { color: white; background: #214c35; }
+:is(#retouch, #subjects) .tools button { flex: auto; padding: 7px 5px; }
+:is(#retouch, #subjects) [aria-pressed="true"] { color: white; background: #214c35; }
 #retouch label { display: flex; align-items: center; flex: 1; gap: 6px; white-space: nowrap; }
 #brush { min-width: 70px; padding: 0; accent-color: #214c35; }
-#retouch select { width: auto; font-size: 14px; }
+:is(#retouch, #subjects) select { width: auto; font-size: 14px; }
 #edit-message { font-size: 13px; margin: 8px 0; }
 .canvas-frame {
   height: clamp(190px, 50dvh, 560px);
@@ -341,6 +390,6 @@ main {
 #outputs .thumb { width: 48px; height: 48px; object-fit: contain; background: #e5eae2; border-radius: 6px; }
 @media (max-width: 520px) {
   #outputs .row:has(.thumb) span { flex-basis: calc(100% - 66px); }
-  #retouch .tools label { flex-basis: 100%; }
-  #retouch select { flex: 1; }
+  :is(#retouch, #subjects) .tools label { flex-basis: 100%; }
+  :is(#retouch, #subjects) select { flex: 1; }
 }

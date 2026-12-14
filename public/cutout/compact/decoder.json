@@ -1,0 +1,34 @@
+{
+  "model": "SlimSAM-77-uniform decoder",
+  "source": "https://huggingface.co/Xenova/slimsam-77-uniform/resolve/5850ab45f587c112167512ffef949107115e26a0/onnx/prompt_encoder_mask_decoder_quantized.onnx",
+  "upstreamHash": "cb90b279f549d2cab7fd6e20c38522438c65d84bdcca3d2a764cff7d857fdce2",
+  "sha256": "cb90b279f549d2cab7fd6e20c38522438c65d84bdcca3d2a764cff7d857fdce2",
+  "size": 4903810,
+  "encoding": "gzip",
+  "chunks": [
+    {
+      "hash": "88a7c3020d903487f0a90121fd1804f6d8701576fa8ed95983a49f93e6f6ff53",
+      "packed": "5d6c81eb13b9ed5f9a8172503bf4fc45c9e7a9f9be7626124d76762693b6bcd2.bin",
+      "offsets": [
+        0,
+        2097152
+      ]
+    },
+    {
+      "hash": "19bbf41364e8afc51e721de39dcaa1eb5ad35655b588743a7e5d901f0c1fc420",
+      "packed": "a40462dd2bf2c9f13469f53aea4f7f55f9a944ee9046f500155bfd7f28b16605.bin",
+      "offsets": [
+        2097152,
+        4194304
+      ]
+    },
+    {
+      "hash": "12ffb4b3e6f54aacfcf3ea5c1e4b4abcd61dbeb4255a2bd85c5c97a84fa8110f",
+      "packed": "e1d6ade76320d157ca37c11c8b8ed02c643f52c92a0df2e6afccbb16a95c39da.bin",
+      "offsets": [
+        4194304,
+        4903810
+      ]
+    }
+  ]
+}

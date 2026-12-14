@@ -92,6 +92,42 @@
         <div id="outputs"></div>
       </section>
     </main>
+    <dialog id="subjects" aria-labelledby="subjects-title">
+      <div class="section-head">
+        <h2 id="subjects-title">点选主体</h2>
+        <button id="pick-cancel">取消</button>
+      </div>
+      <div class="tools">
+        <button id="pick-keep" aria-pressed="true">＋ 保留</button>
+        <button id="pick-drop" aria-pressed="false">− 排除</button>
+        <button id="pick-undo">撤销</button>
+        <button id="pick-clear">清空</button>
+      </div>
+      <div class="canvas-frame">
+        <div id="pick-image">
+          <canvas id="pick-source" aria-label="点击想保留的人或物体，可连续多选"></canvas>
+          <canvas id="pick-preview"></canvas>
+          <div id="pick-marks"></div>
+        </div>
+      </div>
+      <div class="tools">
+        <select id="pick-mode" aria-label="点选识别方式">
+          <option value="auto">智能定位</option>
+          <option value="hair">人像发丝</option>
+          <option value="whole">完整物体</option>
+        </select>
+        <button id="pick-variant">换个范围</button>
+        <button id="pick-view" aria-pressed="false">看透明底</button>
+        <select id="pick-zoom" aria-label="点选缩放">
+          <option value="1">适应窗口</option>
+          <option value="2">放大 2 倍</option>
+          <option value="4">放大 4 倍</option>
+        </select>
+      </div>
+      <div class="pick-help">点主体内部，可连续多选。点标记可移除。只选中局部时可试「完整物体」。</div>
+      <p id="pick-status" role="status"></p>
+      <button id="pick-save" class="primary" disabled>确认选择</button>
+    </dialog>
     <dialog id="retouch" aria-labelledby="retouch-title">
       <div class="section-head">
         <h2 id="retouch-title">修整边缘</h2>
@@ -158,6 +194,7 @@
         <label class="cutout-settings" hidden>背景识别方式
           <select class="background">
             <option value="smart">自动判断</option>
+            <option value="select">智能点选 / 可多选</option>
             <option value="portrait">人像 / 证件照</option>
             <option value="group">合照 / 保留多人</option>
             <option value="photo">物体 / 商品照</option>
@@ -165,7 +202,7 @@
             <option value="detail">物体细节 / 细杆与轮辐</option>
             <option value="diagram">纯色背景 / 图表</option>
           </select>
-          <small>自动模式优先保留一个主体。合照或多只宠物请选对应模式。首次处理照片会下载模型，最长边 2048 像素。</small>
+          <small class="mode-hint">自动模式优先保留一个主体。想指定人物或物体，请选「智能点选」。首次处理会下载模型。</small>
         </label>
         <label class="drop"
           ><span aria-hidden="true">↑</span><strong>选择文件或拖到这里</strong

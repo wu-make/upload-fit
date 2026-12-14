@@ -1,0 +1,50 @@
+{
+  "model": "SlimSAM-77-uniform encoder",
+  "source": "https://huggingface.co/Xenova/slimsam-77-uniform/resolve/5850ab45f587c112167512ffef949107115e26a0/onnx/vision_encoder_quantized.onnx",
+  "upstreamHash": "cce23c7b2e5d4f330932738fb67ba518e04b0d99ccdd1cccd22a7da4e01f2971",
+  "sha256": "57f003abd497dda1ab55a579dd8355cd41b00b881c3eddd0ed0007e563355aa0",
+  "size": 8940860,
+  "encoding": "gzip",
+  "chunks": [
+    {
+      "hash": "10b82c79ca97a18c1cb715db76f9ab2990c060228a0668c0099a1385b74ad2ba",
+      "packed": "429cee256358736cdd2e1a4f88598e9a8ff9d0d75a68ab83fec8058eac4f917f.bin",
+      "offsets": [
+        0,
+        2097152
+      ]
+    },
+    {
+      "hash": "33fb3cb00490e267e8d3d68ad8a534e4d8f61595e5266c2b84ca74127e41796f",
+      "packed": "0f0ec53fc65d0192c1df25d9eba4d8de4d10b9f7add360b64ff72787aeb3d3b2.bin",
+      "offsets": [
+        2097152,
+        4194304
+      ]
+    },
+    {
+      "hash": "1d2ad546313b24b019fb149b5ad784233c5366d04816ea9627662ed71f4169b5",
+      "packed": "a62225e863ac7b129d81979f1f3a617edc9737688d90d293d7ef42646de8050d.bin",
+      "offsets": [
+        4194304,
+        6291456
+      ]
+    },
+    {
+      "hash": "8085d8a125c9d4b9f6fd4569da0f13aadc7087f204b76478acf4a4160bf9fdec",
+      "packed": "f1f6e95b5796f2c2589c032549171ccc9af1470bbb391b95e424344f56172c9a.bin",
+      "offsets": [
+        6291456,
+        8388608
+      ]
+    },
+    {
+      "hash": "a13df744f8741be3319ed323fd56723f2915fff7a6dc4f6af110508628a40cd7",
+      "packed": "4c7ff9852bb0e86d35734bf10415a35d202ee5d229bf08f88497bc4139272b32.bin",
+      "offsets": [
+        8388608,
+        8940860
+      ]
+    }
+  ]
+}

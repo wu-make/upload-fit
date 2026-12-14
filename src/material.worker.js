@@ -105,7 +105,7 @@ async function buildPdf(files, cap, flatten) {
   }
   throw Error("这个大小无法容纳全部页面，请调高上限或拆分材料项。");
 }
-async function convert({ files, rule, flatten, assets }) {
+async function convert({ files, rule, flatten, assets, masks }) {
   const cap = Math.round(rule.mb * 1e6);
   if (rule.format === "pdf") return buildPdf(files, cap, flatten);
   const outputs = [];
@@ -128,12 +128,21 @@ async function convert({ files, rule, flatten, assets }) {
       else await browser("check", { file });
       outputs.push(file.slice(0, file.size, mime));
     } else if (rule.format === "png") {
-      const { segment } = await import(/* @vite-ignore */ assets + cutoutPath);
       const offscreen = workerCanvasAvailable();
       const image = offscreen
         ? await readPixels(file)
         : await browser("pixels", { file });
-      const result = await segment(image, rule.background ?? "smart", progress);
+      let result = image;
+      if (rule.background === "select") {
+        const mask = masks[outputs.length];
+        if (mask.width !== image.width || mask.height !== image.height)
+          throw Error("图片尺寸发生变化，请重新点选主体。");
+        const alpha = new Uint8Array(await mask.bytes.arrayBuffer());
+        for (let i = 0; i < alpha.length; i++) image.data[4 * i + 3] = alpha[i];
+      } else {
+        const { segment } = await import(/* @vite-ignore */ assets + cutoutPath);
+        result = await segment(image, rule.background ?? "smart", progress);
+      }
       outputs.push(
         offscreen
           ? await transparentPng(result, cap)
