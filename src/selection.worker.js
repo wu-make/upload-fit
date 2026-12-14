@@ -10,14 +10,19 @@ self.onmessage = async ({ data }) => {
       state = source = null;
       return;
     }
+    if ((data.warm || data.image) && !model) {
+      // Start the runtime modules alongside the model adapter. Otherwise
+      // each import waits for another round trip to the static host.
+      for (const file of ["ort.wasm.min.mjs", "ort-wasm-simd-threaded.mjs"])
+        import(/* @vite-ignore */ data.assets + "vendor/" + file).catch(() => {});
+      model = await import(/* @vite-ignore */ data.assets + cutoutPath);
+    }
     if (data.warm) {
-      model ??= await import(/* @vite-ignore */ data.assets + cutoutPath);
       await model.warmSelection(progress => self.postMessage({ progress }));
       return;
     }
     if (data.image) {
       source = data.image;
-      model ??= await import(/* @vite-ignore */ data.assets + cutoutPath);
       state = await model.prepareSelection(source, progress => self.postMessage({ progress }));
       self.postMessage({ ready: true });
       return;

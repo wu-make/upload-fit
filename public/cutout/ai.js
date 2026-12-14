@@ -27,17 +27,40 @@ export function configureSelection() {
 
 async function pointAsset(path, compressed, fallback) {
   if (!publicSite || !pointMode) return fallback();
-  // Stop waiting for a stalled mirror, including a connection with no headers.
-  // Continue through the original origin and its checksum/retry logic.
-  for (const host of [pointMirror, pointMirror.replace('fastly.', 'cdn.')]) {
-    try { return await fetchBytes(host + path, compressed, { timeout: 6500 }); }
-    catch { /* Try the next route without discarding verified chunks. */ }
+  const backup = pointMirror.replace('fastly.', 'cdn.');
+  // A mobile connection may queue some requests behind the first six. Give
+  // slow transfers a chance to finish instead of discarding partial data.
+  if (navigator.connection?.saveData) {
+    try { return await fetchBytes(pointMirror + path, compressed, {timeout: 12000}); }
+    catch { return fallback(); }
   }
-  return fallback();
+  const primary = new AbortController(), secondary = new AbortController();
+  let timer, startBackup;
+  const waiting = new Promise(resolve => { startBackup = resolve; });
+  function watch() {
+    clearTimeout(timer);
+    timer = setTimeout(startBackup, 2400);
+  }
+  watch();
+  try {
+    const first = fetchBytes(pointMirror + path, compressed, {
+      timeout: 15000, controller: primary, onChunk: watch,
+    });
+    first.catch(startBackup);
+    const second = waiting.then(() => fetchBytes(backup + path, compressed, {
+      timeout: 12500, controller: secondary,
+    }));
+    return await Promise.any([first, second]);
+  } catch {
+    return fallback();
+  } finally {
+    clearTimeout(timer);
+    primary.abort();
+    secondary.abort();
+  }
 }
 
-async function fetchBytes(path,compressed,{timeout=45000,range}={}){
-  const controller=new AbortController();
+async function fetchBytes(path,compressed,{timeout=45000,range,controller=new AbortController(),onChunk}={}){
   let timer;
   function watch(){
     clearTimeout(timer);
@@ -54,6 +77,7 @@ async function fetchBytes(path,compressed,{timeout=45000,range}={}){
       const {done,value}=await reader.read();
       if(done)break;
       parts.push(value);
+      onChunk?.();
     }
     clearTimeout(timer);
     const packet=new Blob(parts);

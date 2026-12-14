@@ -1,4 +1,5 @@
 import { startup } from "./isolation.js";
+import { pickSubjects, warmSelection } from "./selection.js";
 import {
   initial,
   validate,
@@ -70,7 +71,6 @@ function addCard(rule) {
   async function choose(file) {
     const current = () => card.isConnected && files.includes(file) && selecting() && !working;
     try {
-      const { pickSubjects } = await import("./selection.js");
       if (!current()) return;
       await pickSubjects(file, selections.get(file), choice => {
         selections.set(file, choice);
@@ -123,9 +123,8 @@ function addCard(rule) {
       ? "逐张点击要保留的人或物体，可多选。首次下载约 11 MB 识别模型，另需运行库，图片留在本机。"
       : initialHint;
     if (selecting()) {
-      startup.then(async reloading => {
+      startup.then(reloading => {
         if (reloading) return;
-        const { warmSelection } = await import("./selection.js");
         if (card.isConnected && selecting() && !files.length && !working) warmSelection();
       }).catch(() => {});
     }
